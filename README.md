@@ -17,7 +17,8 @@ in a way that costs DVs far more.
 - **New: a VRF root per validator.** In EIP-8450 it replaces BLS selection proofs; in the `pq` branch it gives RANDAO
   reveals instead, and there are no selection proofs. Every leaf hashes a secret,
   so a threshold-built tree is MPC per leaf. Its size isn't fixed yet; the `pq` branch's one-leaf-per-slot tree would
-  cost 0.6–3.9 TB per validator per node for 51 years of leaves. If the operators share the VRF seed, there's no MPC,
+  cost 0.6–3.9 TB per validator per node for 51 years of leaves. As we read the `pq` spec, one tree could serve every
+  validator in a cluster, which makes that cost once per cluster. If the operators share the VRF seed, there's no MPC,
   but any one operator can predict the openings.
 - **Keys are made jointly, in the background.** A cluster generates keys by MPC, so no machine ever holds a full key.
   Per validator, per node, at 200 Mbps:
@@ -200,6 +201,15 @@ The critical path, registration first:
 5. **Then, as the switch fork takes shape:** bottom-tree MPC, PRAWNS signing, the leaf allocator, and a threshold
    two-layer security proof. Audit and hardening.
 
+**Near-term objective:** run a charon cluster on a public PQ devnet. ethpandaops'
+[pq-devnet-1](https://github.com/ethpandaops/pq-devnets) has run the `pq` branch since 2026-11-27. The
+architecture is in [`docs/dv-architecture.md`](docs/dv-architecture.md):
+- the VC's signature serves as an authorization;
+- the shares live in charon, a TEE signer or a VC hook;
+- proving is best effort, covered by every capable node;
+- charon gets an ML-DSA node identity;
+- M0–M6 milestones lead to a devnet cluster.
+
 ## 9. Open questions
 
 - **The switch fork's duty cadence and leaf map:** once per epoch or every slot, dense or fixed. Together they set the
@@ -226,6 +236,7 @@ The critical path, registration first:
 |---|---|
 | [`docs/eip-8450.md`](docs/eip-8450.md) | EIP-8450 read for DVs: issues, opportunities, what to build now, asks |
 | [`docs/pq-fork.md`](docs/pq-fork.md) | EIP-8483 and the consensus-specs `pq` emergency fork read for DVs: leaf allocation, VRF tree, withdrawal-address registration |
+| [`docs/dv-architecture.md`](docs/dv-architecture.md) | how charon runs a PQ DV: VC middleware, where shares live, who proves, PQ transport and node identity, devnet milestones |
 | [`docs/two-layer-keys.md`](docs/two-layer-keys.md) | the two-layer design: options, sizes, security rules, DV design, prior art |
 | [`docs/prawns.md`](docs/prawns.md) | PRAWNS construction, threshold condition, randomness, why key generation needs MPC |
 | [`docs/dkg-and-mpc-costs.md`](docs/dkg-and-mpc-costs.md) | cost model: per-hash MPC costs, key generation, storage, earlier BLAKE2s and Poseidon estimates |
