@@ -172,16 +172,16 @@ Model and assumptions: [`docs/dkg-and-mpc-costs.md`](docs/dkg-and-mpc-costs.md).
 
 ### Ethereum's choices set the cost of DVT key generation
 
-These are the background key generation costs per node for a 3-of-4 cluster running **150 0x02 (2048 ETH) keys**,
-from best case to worst.
+These are the background key generation costs per node for a 3-of-4 cluster, for **1 key** and for **150 keys**,
+which we call enterprise-capable. Keys are 0x02 with 2048 ETH each. Rows run from best case to worst.
 
-| | key structure and leaf layout | MPC per node per year | average upload per node | keys per node on 10 Mbps spare upload | registration (150 keys, one-off) | DVT viable? |
+| | key structure and leaf layout | MPC per node per year: 1 key / 150 keys | average upload per node: 1 key / 150 keys | keys per node on 10 Mbps spare upload | registration: 1 key / 150 keys | DVT viable? |
 |---|---|---|---|---|---|---|
-| 1 | **two layers, leaves per duty**: attestations one leaf per epoch, other duties take leaves in order | 8–15 TB | **2–4 Mbps** | **~400–800** | ~150 GB: minutes at 1 Gbps | ✅ fits [EIP-7870](https://eips.ethereum.org/EIPS/eip-7870)'s attester node as it is |
-| 2 | two layers, six fixed leaves per epoch (one per duty type) | 45–90 TB | 11–23 Mbps | ~65–130 | ~150 GB | ✅ with a ~35 Mbps upload line for DV operators |
-| 3 | single layer, leaves used in order, plus a key rotation signed by the current PQ key | about row 1, but in multi-day batches | about row 1 | about row 1 | a whole lifetime up front: ~12 TB for a year of keys | ⚠️ works, but every rotation is a long DKG plus an on-chain key change |
-| 4 | row 1, but with finality votes every 10 s | 290–580 TB | 73–147 Mbps | ~10–20 | ~150 GB | ⚠️ needs fewer, bigger keys or more bandwidth |
-| 5 | two layers, **8 fixed leaves per slot** (the consensus-specs `pq` branch today) | 1.9–3.9 PB | **490–980 Mbps** | **~2** | ~150 GB | ❌ uneconomic |
+| 1 | **two layers, leaves per duty**: attestations one leaf per epoch, other duties take leaves in order | 50–100 GB / 8–15 TB | 13–26 kbps / **2–4 Mbps** | **~400–800** | ~1 GB / ~150 GB | ✅ enterprise-capable on [EIP-7870](https://eips.ethereum.org/EIPS/eip-7870)'s attester node as it is |
+| 2 | two layers, six fixed leaves per epoch (one per duty type) | 300–600 GB / 45–90 TB | 76–153 kbps / 11–23 Mbps | ~65–130 | ~1 GB / ~150 GB | ✅ enterprise-capable with a ~35 Mbps upload line for DV operators |
+| 3 | single layer, leaves used in order, plus a key rotation signed by the current PQ key | about row 1, but in multi-day batches | about row 1 | about row 1 | a whole lifetime up front: 50–100 GB / 8–15 TB per year of key life | ⚠️ works, but every rotation is a long DKG plus an on-chain key change |
+| 4 | row 1, but with finality votes every 10 s | 1.9–3.9 TB / 290–580 TB | 0.5–1 Mbps / 73–147 Mbps | ~10–20 | ~1 GB / ~150 GB | ⚠️ fine for one key; enterprise scale needs fewer, bigger keys or more bandwidth |
+| 5 | two layers, **8 fixed leaves per slot** (the consensus-specs `pq` branch today) | 13–26 TB / 1.9–3.9 PB | 3.3–6.5 Mbps / **490–980 Mbps** | **~2** | ~1 GB / ~150 GB | ❌ one key strains a home connection; enterprise scale is uneconomic |
 | 6 | single layer, leaves fixed per slot | n/a | n/a | n/a | the whole key at once | ❌ a DKG key expires within 2–3× the time it takes to make |
 
 **What sets the cost:** how many bottom trees a key consumes.
@@ -196,6 +196,11 @@ from best case to worst.
 - EIP-7870's attester node has 25 Mbps of upload, of which the node itself needs ~15, leaving ~10 Mbps spare.
 - A pruned top tree with 2^10 leaves and a one-leaf first bottom tree make registration ~1/64 of a tree.
 - Compute and memory don't bind in rows 1–2: about 25 single-thread minutes and up to 38 GiB of RAM per tree.
+- The VRF tree isn't counted. Here it only feeds RANDAO reveals (or, in EIP-8450, aggregator selection), so all
+  operators share its seed and build it in the clear in about an hour of CPU.
+  - Any operator can then work out the validator's future VRF values, as a solo staker can for its own.
+  - Building it in MPC instead would add 0.6–3.9 TB once per validator, or once per cluster if validators may share a
+    VRF root.
 
 **Two layers also cost the network nothing extra.** Publishing and pre-aggregating each top-layer signature ahead of
 time recovers most of the signature-size and aggregation gain of a single layer. The signature over a bottom root
