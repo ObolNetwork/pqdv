@@ -40,7 +40,7 @@ Each cell is the node's total cost a year, hosting plus MPC egress, and its shar
 | 2 | PQ-Gasper, six fixed leaves per epoch | 11–23 Mbps | $12,500–16,500 (19–51%) | $2,300–2,700 (3–8%) | $1,800 (3–6%) | ✅ on VPS; ❌ on cloud |
 | 4 | **PQ-DC**, leaves per duty | 61–122 Mbps | $29,000–50,000 (45–153%) | $4,200–6,600 (6–20%) | $1,900–2,100 (3–6%) | ⚠️ dedicated or VPS only; ❌ on cloud |
 | 5 | PQ-Gasper, **8 fixed leaves per slot** (`pq` branch today) | **490–980 Mbps** | $152,000–248,000 (**232–761%**) | $21,000–40,000 (32–124%) | $3,700–5,800 (6–18%), but it fills a 1 Gbps port | ❌ loss-making on cloud and metered VPS; ~75–150 keys per gigabit at best |
-| 6 | single layer, leaves fixed per slot | — | — | — | — | ❌ no DKG possible |
+| 6 | single layer, leaves fixed per slot | ~row 5, all built up front | — | — | — | ❌ the key expires once its pre-built leaves run out; staying live needs a PQ-signed rotation and a constant keygen treadmill |
 
 **What this shows:**
 - **Margins are thin already.** At these fees, cloud hosting is 13–26% of an operator's revenue even before PQ, so
@@ -69,11 +69,24 @@ more than ~10% of your rewards, delegating is the better deal.
 | 2, PQ-Gasper, six fixed leaves per epoch | ~0.15 Mbps of upload | ~500 ETH |
 | 4, PQ-DC, leaves per duty | ~0.4–0.8 Mbps of upload | ~500 ETH |
 | 5, PQ-Gasper, 8 fixed leaves per slot | 3.3–6.5 Mbps of continuous upload per node. Fine on fibre, tight on cable or DSL. If the nodes are in the cloud, +$4,600–9,300 a year of egress | ~500 ETH at home; ~1,600–2,700 ETH in the cloud |
-| 6, single layer, leaves fixed per slot | no DKG possible | — |
+| 6, single layer, leaves fixed per slot | every leaf built before the key registers; it expires when they run out, so it needs a rotation | — |
 
 Home internet is rarely metered, so the PQ choice mostly decides whether your upload keeps up. It doesn't change the
 bill until the nodes move to a cloud. Hardware to the attester spec costs more than the site's $1,000 default, which
 raises the ~500 ETH line for every row equally.
+
+## Issuance cuts make all of this worse
+
+There have been proposals to cut issuance to zero.
+- **Every figure above scales with rewards.** Operator revenue and the solo 10% line both come from the ~2.5% rewards.
+  Hosting, bandwidth and time don't shrink with them.
+- **At zero issuance**, rewards fall to priority fees and MEV alone. Almost every way of staking stops covering its
+  costs: solo, DVs, and independent operators. What's left is delegating to large, centralised operators that can
+  run on scale and other revenue.
+- **That locks in what [nakamoto.kyne.eu](https://nakamoto.kyne.eu/) already shows.** Eight operators run half of
+  all stake, down from 16 in early 2024. It amounts to accepting centralised control of the chain.
+- **Further reading:** how the shape of the issuance curve pushes out small, uncorrelated stakers is in
+  [ethereum-issuance](https://github.com/OisinKyne/ethereum-issuance).
 
 ## Sources
 
