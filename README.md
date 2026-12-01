@@ -172,17 +172,48 @@ Model and assumptions: [`docs/dkg-and-mpc-costs.md`](docs/dkg-and-mpc-costs.md).
 
 ### Ethereum's choices set the cost of DVT key generation
 
+**At a glance.** Average MPC upload per node for a 3-of-4 cluster, as 1 key / 150 keys. "Efficient" means a key
+only spends leaves on signatures it makes. "Excess" means fixed leaves every slot, mostly never used.
+
+| leaf use | PQ-Gasper (12 s slots, one attestation per 32 slots) | PQ-DC (a finality vote every 12 s) |
+|---|---|---|
+| **efficient**: leaves per duty | ✅ 13–26 kbps / **2–4 Mbps** | ⚠️ 0.4–0.8 Mbps / 61–122 Mbps |
+| fixed per epoch: six leaves, one per duty type | ✅ 76–153 kbps / 11–23 Mbps | — |
+| **excess**: 8 fixed leaves per slot (`pq` branch today) | ❌ 3.3–6.5 Mbps / **490–980 Mbps** | ❌ 3.7–7.3 Mbps / 550–1,100 Mbps |
+| single layer, leaves fixed per slot | ❌ no DKG possible | ❌ no DKG possible |
+
+EIP-7870's attester node has ~10 Mbps of upload to spare.
+
 These are the background key generation costs per node for a 3-of-4 cluster, for **1 key** and for **150 keys**,
 which we call enterprise-capable. Keys are 0x02 with 2048 ETH each. Rows run from best case to worst.
 
 | | key structure and leaf layout | MPC per node per year: 1 key / 150 keys | average upload per node: 1 key / 150 keys | keys per node on 10 Mbps spare upload | registration: 1 key / 150 keys | DVT viable? |
 |---|---|---|---|---|---|---|
-| 1 | **two layers, leaves per duty**: attestations one leaf per epoch, other duties take leaves in order | 50–100 GB / 8–15 TB | 13–26 kbps / **2–4 Mbps** | **~400–800** | ~1 GB / ~150 GB | ✅ enterprise-capable on [EIP-7870](https://eips.ethereum.org/EIPS/eip-7870)'s attester node as it is |
-| 2 | two layers, six fixed leaves per epoch (one per duty type) | 300–600 GB / 45–90 TB | 76–153 kbps / 11–23 Mbps | ~65–130 | ~1 GB / ~150 GB | ✅ enterprise-capable with a ~35 Mbps upload line for DV operators |
-| 3 | single layer, leaves used in order, plus a key rotation signed by the current PQ key | about row 1, but in multi-day batches | about row 1 | about row 1 | a whole lifetime up front: 50–100 GB / 8–15 TB per year of key life | ⚠️ works, but every rotation is a long DKG plus an on-chain key change |
-| 4 | row 1, but with finality votes every 10 s | 1.9–3.9 TB / 290–580 TB | 0.5–1 Mbps / 73–147 Mbps | ~10–20 | ~1 GB / ~150 GB | ⚠️ fine for one key; enterprise scale needs fewer, bigger keys or more bandwidth |
-| 5 | two layers, **8 fixed leaves per slot** (the consensus-specs `pq` branch today) | 13–26 TB / 1.9–3.9 PB | 3.3–6.5 Mbps / **490–980 Mbps** | **~2** | ~1 GB / ~150 GB | ❌ one key strains a home connection; enterprise scale is uneconomic |
-| 6 | single layer, leaves fixed per slot | n/a | n/a | n/a | the whole key at once | ❌ a DKG key expires within 2–3× the time it takes to make |
+| 1 | **PQ-Gasper, two layers, leaves per duty**: attestations one leaf per epoch, other duties take leaves in order | 50–100 GB / 8–15 TB | 13–26 kbps / **2–4 Mbps** | **~400–800** | ~1 GB / ~150 GB | ✅ enterprise-capable on [EIP-7870](https://eips.ethereum.org/EIPS/eip-7870)'s attester node as it is |
+| 2 | PQ-Gasper, two layers, six fixed leaves per epoch (one per duty type) | 300–600 GB / 45–90 TB | 76–153 kbps / 11–23 Mbps | ~65–130 | ~1 GB / ~150 GB | ✅ enterprise-capable with a ~35 Mbps upload line for DV operators |
+| 3 | PQ-Gasper, single layer, leaves used in order, plus a key rotation signed by the current PQ key | about row 1, but in multi-day batches | about row 1 | about row 1 | a whole lifetime up front: 50–100 GB / 8–15 TB per year of key life | ⚠️ works, but every rotation is a long DKG plus an on-chain key change |
+| 4 | **PQ-DC**, two layers, leaves per duty: a finality vote every 12 s instead of every epoch | 1.6–3.2 TB / 240–480 TB | 0.4–0.8 Mbps / 61–122 Mbps | ~12–25 | ~1 GB / ~150 GB | ⚠️ fine for one key; enterprise scale needs fewer, bigger keys or more bandwidth |
+| 5 | PQ-Gasper, two layers, **8 fixed leaves per slot** (the consensus-specs `pq` branch today) | 13–26 TB / 1.9–3.9 PB | 3.3–6.5 Mbps / **490–980 Mbps** | **~2** | ~1 GB / ~150 GB | ❌ one key strains a home connection; enterprise scale is uneconomic |
+| 6 | PQ-Gasper or PQ-DC, single layer, leaves fixed per slot | n/a | n/a | n/a | the whole key at once | ❌ a DKG key expires within 2–3× the time it takes to make |
+
+**The two consensus designs:**
+- **PQ-Gasper:** today's consensus with PQ signatures. 12 s slots, and one attestation per validator every 32 slots.
+- **PQ-DC:** decoupled consensus (EIP-8453), with a finality vote every 12 s.
+
+PQ-DC needs ~32× more attestation leaves, so for DVs it costs ~32× more key generation than PQ-Gasper with the same
+leaf layout. Its sampled head votes add a little more, which isn't counted.
+
+**Is it economic?** For delegated stake on a 150-key node, at $1,700/ETH, with each of four operators taking at
+most 0.5% of rewards (2% across the cluster):
+- **PQ-Gasper with leaves per duty** costs 3–6% of revenue on a VPS, the same as today. Delegated DVT stays as
+  economic as it is now.
+- **PQ-DC** costs 6–20% of revenue on a VPS and is loss-making in the cloud.
+- **The `pq` branch's 8 leaves per slot** costs more than an operator earns on cloud or metered VPS. On dedicated
+  hardware it fills a gigabit port.
+- **Running your own stake on four home nodes** stays under 10% of rewards from ~500 ETH for every row except
+  single-layer keys.
+
+Details, prices and the solo case are in [`docs/economics.md`](docs/economics.md).
 
 **What sets the cost:** how many bottom trees a key consumes.
 - Row 1 needs 1.26 trees per key per year: one leaf per 384 s epoch, plus ~560 other signatures a year for a
@@ -275,6 +306,7 @@ architecture is in [`docs/dv-architecture.md`](docs/dv-architecture.md):
 |---|---|
 | [`docs/eip-8450.md`](docs/eip-8450.md) | EIP-8450 read for DVs: issues, opportunities, what to build now, asks |
 | [`docs/pq-fork.md`](docs/pq-fork.md) | EIP-8483 and the consensus-specs `pq` emergency fork read for DVs: leaf allocation, VRF tree, withdrawal-address registration |
+| [`docs/economics.md`](docs/economics.md) | whether PQ DVs stay economic: hosting and egress against operator revenue (delegated) and the 10% rule (own stake), at $1,700/ETH |
 | [`docs/dv-architecture.md`](docs/dv-architecture.md) | how charon runs a PQ DV: VC middleware, where shares live, who proves, PQ transport and node identity, devnet milestones |
 | [`docs/two-layer-keys.md`](docs/two-layer-keys.md) | the two-layer design: options, sizes, security rules, DV design, prior art |
 | [`docs/prawns.md`](docs/prawns.md) | PRAWNS construction, threshold condition, randomness, why key generation needs MPC |
