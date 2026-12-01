@@ -27,23 +27,27 @@ in a way that costs DVs far more.
     every 3 days if attestations move to every 4-second slot;
   - **stored:** about 0.4–0.55 GB.
 
-  No key lifetime to pick, and operator changes keep the same registered key. This assumes dense leaf allocation. The
+  No key lifetime to pick, and operator changes keep the same registered key. This assumes leaves allocated per duty. The
   `pq` branch's fixed 8 leaves per slot needs a tree every 27 hours, about 250× the MPC of leaves allocated per duty.
 - **Ethereum's choices decide whether DVT survives.** For 150 keys per node, two layers with leaves allocated per duty
   need ~3 Mbps of upload, which fits today's recommended node. The `pq` branch's 8 leaves per slot need ~0.8 Gbps, and
   single-layer keys with slot-indexed leaves expire once their pre-built leaves run out. Without a PQ-signed rotation,
   that forces an exit ([table](#7-what-we-ask-of-ethereum)).
-- **What we still ask of Ethereum:**
-  1. **a much higher maximum balance (2¹⁷–2²⁰ ETH):** every post-quantum cost is per key, so this means 64–512× fewer
-     keys;
-  2. **leaves allocated per duty, not per slot:** fixed per-slot schedules, as in the `pq` branch, cost DVs ~250× more;
-  3. **a VRF tree sized for threshold signers,** or a VRF root that can be renewed;
-  4. let a registered key authorize its own replacement once BLS-authorized changes stop;
-  5. state the bottom-tree rule as an outcome, not "derived from a seed";
-  6. a threshold profile for post-quantum keystores (separate PQ mnemonics are expected in the derivation ERC).
+- **What we ask of Ethereum: two things.**
+  1. **Keep two-layer keys.** They let a cluster register once and build bottom trees in the background. Single-layer
+     keys would make every DKG key expire once its pre-built leaves run out.
+  2. **Allocate leaves per duty, not per slot.** Fixed per-slot schedules, as in the `pq` branch, cost DVs ~250× more.
+
+  A few smaller points would also help, a higher maximum balance first. They're in [§7](#7-what-we-ask-of-ethereum).
 - **Status:** the cryptography exists, the costs are known, and a registry lets DV keys go on-chain long before they
-  sign anything. Which registry ships is open: EIP-8450 (BLS-authorized) or EIP-8483 (withdrawal address; the `pq`
-  branch exits validators that didn't register). The [roadmap](#8-roadmap) starts with registration.
+  sign anything.
+  - **The registry.** EIP-8483 looks set to supersede EIP-8450. It still registers a two-layer leanXMSS key, but the
+    withdrawal address submits it, which works for us. The `pq` branch exits validators that didn't register.
+  - **The timing.** We expect the registration contract to go live at least ~2 months before the consensus layer starts
+    reading registrations, and possibly ~9 months, depending on how much that hard fork attempts. That window is when
+    clusters run their key generation and hand registrations to stake owners. Overwrites are allowed until the
+    consensus layer reads them.
+  - The [roadmap](#8-roadmap) starts with registration.
 
 ---
 
@@ -241,18 +245,26 @@ Details, prices, the solo case and issuance are in [`docs/economics.md`](docs/ec
 time recovers most of the signature-size and aggregation gain of a single layer. The signature over a bottom root
 exists as soon as that tree is built, so this works with threshold keys as well.
 
-EIP-8450 settled our earlier top asks: two-layer keys, threshold-friendly randomness, one key for all duties, and
-replacement without exit until the switch. What remains:
+**Our asks.** Both are attainable, and together they keep DKG-based DVs within an ordinary node's budget:
 
 | | ask | why it matters |
 |---|---|---|
-| 1 | **A much higher maximum effective balance: 2048 → 2¹⁷–2²⁰ ETH** | registrations, registry state, 2.4 KB signatures to aggregate, grinding and DV key generation are all per key; consolidated stake needs 64–512× fewer keys |
-| 2 | **Leaves allocated per duty, not per slot** | every bottom tree is an MPC for a DV; the `pq` branch's 8 leaves per slot cost ~250× more than per-duty leaves (table above) |
-| 3 | **A VRF tree sized for threshold signers**, or a renewable VRF root | every leaf hashes a secret; per-slot leaves for life are terabytes of MPC per validator |
-| 4 | **Key-authorized replacement**: a registered key signs its successor | BLS-authorized changes must stop at the switch; after it, a bad key means an exit |
-| 5 | **State the bottom-tree rule as an outcome**: a top key never certifies two roots | threshold signers have no seed to derive trees from |
-| 6 | **A threshold profile for EIP-8310 keystores** | shares, tables and certification records instead of a seed; separate PQ mnemonics are expected in the derivation ERC |
-| 7 | weigh grinding (2²⁰ trials per signature) against verification | it sits after consensus for threshold signers |
+| 1 | **Keep two-layer keys** (2¹⁶ × 2¹⁶) | a cluster registers once, then builds each bottom tree in the background. With a single layer, every leaf must be built before registration and the key expires when they run out. Pre-aggregating the top layer recovers most of a single layer's speed |
+| 2 | **Allocate leaves per duty, not per slot** | every bottom tree is an MPC for a DV. Per-duty leaves need ~1.3 trees per key per year; the `pq` branch's 8 leaves per slot need ~322 (tables above) |
+
+**Smaller points.** Helpful, but not asks we'd trade against the two above:
+- **A higher maximum effective balance (2048 → 2¹⁷–2²⁰ ETH).** Every PQ cost is per key, so consolidated stake would
+  need 64–512× fewer keys.
+- **State the bottom-tree rule as an outcome:** a top key never certifies two roots. Threshold signers have no seed to
+  derive trees from.
+- **A threshold profile for EIP-8310 keystores.** Separate PQ mnemonics are already expected in the derivation ERC.
+- **Weigh grinding (2²⁰ trials per signature) against verification cost.** For threshold signers it sits after
+  consensus.
+
+**Two things we don't ask for:**
+- **Key-authorized replacement**, where a key signs its successor. It's close to the most requested change in
+  Ladislaus's survey, withdrawal-credential rotation.
+- **A secret VRF.** It only feeds RANDAO reveals, so operators can share its seed.
 
 Why two-layer keys make staking more secure:
 - **No forced single point of failure.** Without a threshold-friendly key structure, every post-quantum validator key
@@ -260,7 +272,7 @@ Why two-layer keys make staking more secure:
 - **A cold root for everyone.** The long-lived top key signs once per bottom tree, so it can stay offline. A hot-machine
   compromise exposes only the trees that machine holds.
 
-Ranked detail: [`docs/ethereum-design-decisions.md`](docs/ethereum-design-decisions.md).
+More detail: [`docs/ethereum-design-decisions.md`](docs/ethereum-design-decisions.md).
 
 ## 8. Roadmap
 
@@ -268,9 +280,11 @@ Ranked detail: [`docs/ethereum-design-decisions.md`](docs/ethereum-design-decisi
 
 The critical path, registration first:
 1. **Top-layer MPC key generation** and the proof of possession. Test with dealer keys on devnets.
-2. **charon: registration.** Either sign `PQKeyRegistration` once per change epoch (EIP-8450), or hand the 64 bytes
-   and the proof to the withdrawal address (EIP-8483).
-3. **VRF tree:** a shared seed first, MPC once the tree's size is settled.
+2. **charon: registration.** Hand the 64 bytes and the proof of possession to the withdrawal address (EIP-8483, the
+   likely registry), ready for when the registration contract goes live. That's expected at least ~2 months, and
+   possibly ~9 months, before the consensus layer reads registrations. Under EIP-8450 it would instead be one
+   `PQKeyRegistration` signature per change epoch.
+3. **VRF tree:** built in the clear from a seed the operators share. It only feeds RANDAO reveals.
 4. **Top-layer resharing** across the dormant period, and leanXMSS pre-signed exits for the `pq` design.
 5. **Then, as the switch fork takes shape:** bottom-tree MPC, PRAWNS signing, the leaf allocator, and a threshold
    two-layer security proof. Audit and hardening.
@@ -288,8 +302,8 @@ architecture is in [`docs/dv-architecture.md`](docs/dv-architecture.md):
 
 - **The switch fork's duty cadence and leaf map:** once per epoch or every slot, dense or fixed. Together they set the
   DV's MPC rate by up to ~250×.
-- **Which registry:** EIP-8450 (BLS signing key) or EIP-8483 (withdrawal address).
-- **The VRF tree's size and lifetime:** it sets the registration cost for threshold signers.
+- **Registry timing:** EIP-8483 looks likely over EIP-8450. How long between the contract going live and the
+  consensus layer reading registrations: ~2 or ~9 months?
 - **Final parameters:** EIP-8450 is a Draft pinned to EthLib's Lean leanXMSS. Build the MPC parametric in the hash.
 - **Real-network MPC throughput:** bits per AND gate for a production 3–4-party protocol. Our range assumes 1–3 bits.
 - **Ceremony UX:** progress, checkpointing and failure handling, and one-shot registration signing.
@@ -297,10 +311,10 @@ architecture is in [`docs/dv-architecture.md`](docs/dv-architecture.md):
 ## 10. Verdict
 
 - **Signing: ready.** Non-interactive, cheap, standard output.
-- **Keys: viable and simple** on EIP-8450's two-layer keys: minutes to register, then a background job per bottom tree.
+- **Keys: viable and simple** on two-layer keys: minutes to register, then a background job per bottom tree.
   No single machine ever holds a key, and operator changes keep the validator.
-- **The risk is in the protocol's details, not the cryptography.** Fixed per-slot leaves and a per-slot VRF tree for
-  life would make DVs workable but expensive. Dense allocation and a renewable VRF root keep them cheap.
+- **The risk is in the protocol's details, not the cryptography.** Single-layer keys or fixed per-slot leaves would
+  make DKG-based DVs uneconomic. Two layers with leaves per duty keep them cheap.
 - **Distributed validators in post-quantum Ethereum are a *when*, not an *if*.** The key structure is in the EIP; the
   remaining steps are known engineering, a proof, and a few clarifications that help every staker.
 
@@ -315,7 +329,7 @@ architecture is in [`docs/dv-architecture.md`](docs/dv-architecture.md):
 | [`docs/two-layer-keys.md`](docs/two-layer-keys.md) | the two-layer design: options, sizes, security rules, DV design, prior art |
 | [`docs/prawns.md`](docs/prawns.md) | PRAWNS construction, threshold condition, randomness, why key generation needs MPC |
 | [`docs/dkg-and-mpc-costs.md`](docs/dkg-and-mpc-costs.md) | cost model: per-hash MPC costs, key generation, storage, earlier BLAKE2s and Poseidon estimates |
-| [`docs/ethereum-design-decisions.md`](docs/ethereum-design-decisions.md) | ranked asks, maximum balance, equivocation rules, The Extremely Lean Chain |
+| [`docs/ethereum-design-decisions.md`](docs/ethereum-design-decisions.md) | the two asks and smaller points, maximum balance, equivocation rules, The Extremely Lean Chain |
 | [`docs/alternatives.md`](docs/alternatives.md) | helpers that may only cost liveness, TEE, FHE, Stoffel MPC, Flock, Project Eleven's announced Strongpoint MPC |
 | [`docs/leansig.md`](docs/leansig.md) | leanXMSS and earlier leanSig parameter sets, key generation structure, slot usage |
 | [`tools/`](tools/) | `cost_model.py --primary` (this page's numbers), `--pq` (fixed allocation, VRF tree), `--option-b`, `--blake`, `kk_leak.py`, `kk_multitarget.py`, `figs.py` |
