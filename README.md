@@ -31,7 +31,8 @@ in a way that costs DVs far more.
   `pq` branch's fixed 8 leaves per slot needs a tree every 27 hours, about 250× the MPC of leaves allocated per duty.
 - **Ethereum's choices decide whether DVT survives.** For 150 keys per node, two layers with leaves allocated per duty
   need ~3 Mbps of upload, which fits today's recommended node. The `pq` branch's 8 leaves per slot need ~0.8 Gbps, and
-  single-layer keys with slot-indexed leaves rule out DKG entirely ([table](#7-what-we-ask-of-ethereum)).
+  single-layer keys with slot-indexed leaves expire once their pre-built leaves run out. Without a PQ-signed rotation,
+  that forces an exit ([table](#7-what-we-ask-of-ethereum)).
 - **What we still ask of Ethereum:**
   1. **a much higher maximum balance (2¹⁷–2²⁰ ETH):** every post-quantum cost is per key, so this means 64–512× fewer
      keys;
@@ -180,7 +181,7 @@ only spends leaves on signatures it makes. "Excess" means fixed leaves every slo
 | **efficient**: leaves per duty | ✅ 13–26 kbps / **2–4 Mbps** | ⚠️ 0.4–0.8 Mbps / 61–122 Mbps |
 | fixed per epoch: six leaves, one per duty type | ✅ 76–153 kbps / 11–23 Mbps | — |
 | **excess**: 8 fixed leaves per slot (`pq` branch today) | ❌ 3.3–6.5 Mbps / **490–980 Mbps** | ❌ 3.7–7.3 Mbps / 550–1,100 Mbps |
-| single layer, leaves fixed per slot | ❌ no DKG possible | ❌ no DKG possible |
+| single layer, leaves fixed per slot | ❌ key expires; needs a rotation | ❌ key expires; needs a rotation |
 
 EIP-7870's attester node has ~10 Mbps of upload to spare.
 
@@ -194,7 +195,7 @@ which we call enterprise-capable. Keys are 0x02 with 2048 ETH each. Rows run fro
 | 3 | PQ-Gasper, single layer, leaves used in order, plus a key rotation signed by the current PQ key | about row 1, but in multi-day batches | about row 1 | about row 1 | a whole lifetime up front: 50–100 GB / 8–15 TB per year of key life | ⚠️ works, but every rotation is a long DKG plus an on-chain key change |
 | 4 | **PQ-DC**, two layers, leaves per duty: a finality vote every 12 s instead of every epoch | 1.6–3.2 TB / 240–480 TB | 0.4–0.8 Mbps / 61–122 Mbps | ~12–25 | ~1 GB / ~150 GB | ⚠️ fine for one key; enterprise scale needs fewer, bigger keys or more bandwidth |
 | 5 | PQ-Gasper, two layers, **8 fixed leaves per slot** (the consensus-specs `pq` branch today) | 13–26 TB / 1.9–3.9 PB | 3.3–6.5 Mbps / **490–980 Mbps** | **~2** | ~1 GB / ~150 GB | ❌ one key strains a home connection; enterprise scale is uneconomic |
-| 6 | PQ-Gasper or PQ-DC, single layer, leaves fixed per slot | n/a | n/a | n/a | the whole key at once | ❌ a DKG key expires within 2–3× the time it takes to make |
+| 6 | PQ-Gasper or PQ-DC, single layer, leaves fixed per slot | n/a | n/a | n/a | every leaf the key will ever use, before it registers | ❌ the key expires once its pre-built leaves run out. Without a PQ-signed rotation the validator must exit; with one, the cluster is always generating its next key (a lifetime of about 2–3× its keygen time), at row-5 bandwidth of ~0.5–1 Gbps for 150 keys |
 
 **The two consensus designs:**
 - **PQ-Gasper:** today's consensus with PQ signatures. 12 s slots, and one attestation per validator every 32 slots.
@@ -213,7 +214,10 @@ most 0.5% of rewards (2% across the cluster):
 - **Running your own stake on four home nodes** stays under 10% of rewards from ~500 ETH for every row except
   single-layer keys.
 
-Details, prices and the solo case are in [`docs/economics.md`](docs/economics.md).
+- **Proposals to cut issuance to zero** would make almost every kind of staking uneconomic except delegating to large,
+  centralised operators.
+
+Details, prices, the solo case and issuance are in [`docs/economics.md`](docs/economics.md).
 
 **What sets the cost:** how many bottom trees a key consumes.
 - Row 1 needs 1.26 trees per key per year: one leaf per 384 s epoch, plus ~560 other signatures a year for a
