@@ -28,11 +28,14 @@ in a way that costs DVs far more.
   - **stored:** about 0.4–0.55 GB.
 
   No key lifetime to pick, and operator changes keep the same registered key. This assumes dense leaf allocation. The
-  `pq` branch's fixed 8 leaves per slot needs a tree every 27 hours, about 100× the MPC.
+  `pq` branch's fixed 8 leaves per slot needs a tree every 27 hours, about 250× the MPC of leaves allocated per duty.
+- **Ethereum's choices decide whether DVT survives.** For 150 keys per node, two layers with leaves allocated per duty
+  need ~3 Mbps of upload, which fits today's recommended node. The `pq` branch's 8 leaves per slot need ~0.8 Gbps, and
+  single-layer keys with slot-indexed leaves rule out DKG entirely ([table](#7-what-we-ask-of-ethereum)).
 - **What we still ask of Ethereum:**
   1. **a much higher maximum balance (2¹⁷–2²⁰ ETH):** every post-quantum cost is per key, so this means 64–512× fewer
      keys;
-  2. **dense leaf allocation:** fixed per-slot schedules, as in the `pq` branch, cost DVs ~100× more;
+  2. **leaves allocated per duty, not per slot:** fixed per-slot schedules, as in the `pq` branch, cost DVs ~250× more;
   3. **a VRF tree sized for threshold signers,** or a VRF root that can be renewed;
   4. let a registered key authorize its own replacement once BLS-authorized changes stop;
   5. state the bottom-tree rule as an outcome, not "derived from a seed";
@@ -167,13 +170,44 @@ Model and assumptions: [`docs/dkg-and-mpc-costs.md`](docs/dkg-and-mpc-costs.md).
 
 ## 7. What we ask of Ethereum
 
+### Ethereum's choices set the cost of DVT key generation
+
+These are the background key generation costs per node for a 3-of-4 cluster running **150 0x02 (2048 ETH) keys**,
+from best case to worst.
+
+| | key structure and leaf layout | MPC per node per year | average upload per node | keys per node on 10 Mbps spare upload | registration (150 keys, one-off) | DVT viable? |
+|---|---|---|---|---|---|---|
+| 1 | **two layers, leaves per duty**: attestations one leaf per epoch, other duties take leaves in order | 8–15 TB | **2–4 Mbps** | **~400–800** | ~150 GB: minutes at 1 Gbps | ✅ fits [EIP-7870](https://eips.ethereum.org/EIPS/eip-7870)'s attester node as it is |
+| 2 | two layers, six fixed leaves per epoch (one per duty type) | 45–90 TB | 11–23 Mbps | ~65–130 | ~150 GB | ✅ with a ~35 Mbps upload line for DV operators |
+| 3 | single layer, leaves used in order, plus a key rotation signed by the current PQ key | about row 1, but in multi-day batches | about row 1 | about row 1 | a whole lifetime up front: ~12 TB for a year of keys | ⚠️ works, but every rotation is a long DKG plus an on-chain key change |
+| 4 | row 1, but with finality votes every 10 s | 290–580 TB | 73–147 Mbps | ~10–20 | ~150 GB | ⚠️ needs fewer, bigger keys or more bandwidth |
+| 5 | two layers, **8 fixed leaves per slot** (the consensus-specs `pq` branch today) | 1.9–3.9 PB | **490–980 Mbps** | **~2** | ~150 GB | ❌ uneconomic |
+| 6 | single layer, leaves fixed per slot | n/a | n/a | n/a | the whole key at once | ❌ a DKG key expires within 2–3× the time it takes to make |
+
+**What sets the cost:** how many bottom trees a key consumes.
+- Row 1 needs 1.26 trees per key per year: one leaf per 384 s epoch, plus ~560 other signatures a year for a
+  2048-ETH key.
+- Row 5 needs 322 trees per key per year.
+
+**Assumptions:**
+- MPC traffic is 40–80 GB per bottom tree per operator. That comes from
+  [threshold-lean-xmss](https://github.com/han0110/threshold-lean-xmss)'s traffic formula for 3-of-4; it measured
+  52.5–81.4 GB for 2-of-3 up to 5-of-9.
+- EIP-7870's attester node has 25 Mbps of upload, of which the node itself needs ~15, leaving ~10 Mbps spare.
+- A pruned top tree with 2^10 leaves and a one-leaf first bottom tree make registration ~1/64 of a tree.
+- Compute and memory don't bind in rows 1–2: about 25 single-thread minutes and up to 38 GiB of RAM per tree.
+
+**Two layers also cost the network nothing extra.** Publishing and pre-aggregating each top-layer signature ahead of
+time recovers most of the signature-size and aggregation gain of a single layer. The signature over a bottom root
+exists as soon as that tree is built, so this works with threshold keys as well.
+
 EIP-8450 settled our earlier top asks: two-layer keys, threshold-friendly randomness, one key for all duties, and
 replacement without exit until the switch. What remains:
 
 | | ask | why it matters |
 |---|---|---|
 | 1 | **A much higher maximum effective balance: 2048 → 2¹⁷–2²⁰ ETH** | registrations, registry state, 2.4 KB signatures to aggregate, grinding and DV key generation are all per key; consolidated stake needs 64–512× fewer keys |
-| 2 | **Dense leaf allocation** | every bottom tree is an MPC for a DV; the `pq` branch's 8 leaves per slot cost ~100× more |
+| 2 | **Leaves allocated per duty, not per slot** | every bottom tree is an MPC for a DV; the `pq` branch's 8 leaves per slot cost ~250× more than per-duty leaves (table above) |
 | 3 | **A VRF tree sized for threshold signers**, or a renewable VRF root | every leaf hashes a secret; per-slot leaves for life are terabytes of MPC per validator |
 | 4 | **Key-authorized replacement**: a registered key signs its successor | BLS-authorized changes must stop at the switch; after it, a bad key means an exit |
 | 5 | **State the bottom-tree rule as an outcome**: a top key never certifies two roots | threshold signers have no seed to derive trees from |
@@ -213,7 +247,7 @@ architecture is in [`docs/dv-architecture.md`](docs/dv-architecture.md):
 ## 9. Open questions
 
 - **The switch fork's duty cadence and leaf map:** once per epoch or every slot, dense or fixed. Together they set the
-  DV's MPC rate by up to ~100×.
+  DV's MPC rate by up to ~250×.
 - **Which registry:** EIP-8450 (BLS signing key) or EIP-8483 (withdrawal address).
 - **The VRF tree's size and lifetime:** it sets the registration cost for threshold signers.
 - **Final parameters:** EIP-8450 is a Draft pinned to EthLib's Lean leanXMSS. Build the MPC parametric in the hash.
