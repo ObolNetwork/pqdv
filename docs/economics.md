@@ -4,14 +4,15 @@
 DKG-based DVs technically viable. This page asks whether they stay **economic**: does the extra bandwidth and hosting
 eat the margin, for an operator running delegated stake and for someone running their own stake?
 
-Every row number below refers to the README table. **PQ-Gasper** means 12 s slots with one attestation per validator
-every 32 slots. **PQ-DC** means decoupled consensus with a finality vote every 12 s.
+Every row number below refers to the README's detailed table. Rows differ by finality-vote interval: once per 6.4-minute
+epoch, as in today's consensus and PQ-Gasper, or every 12 s, as in decoupled consensus as specified. They also differ
+by how the key spends its leaves.
 
 ## Assumptions
 
 - **ETH at $1,700** and ~2.5% staking rewards, so 2048 ETH earns 51.2 ETH, or $87,000 a year.
 - **3-of-4 clusters.** Each operator's node sends 40–80 GB of MPC traffic per bottom tree. The trees needed per key
-  per year are 1.26 (row 1), 7.5 (row 2), 40 (row 4, PQ-DC) and 322 (row 5).
+  per year are 1.26 (rows 1 and 3), 40 (rows 2 and 4, 12 s finality), 7.5 (row 5) and 322 (row 6).
 - **The VRF tree is built in the clear** from a seed every operator holds. It only feeds RANDAO reveals.
 - **Ingress is free** at clouds and VPS providers, so only egress costs money. MPC traffic is symmetric.
 - **Hosting a node to the EIP-7870 attester spec** (8 cores / 16 threads, 64 GB RAM, 4 TB NVMe) costs:
@@ -36,24 +37,38 @@ Each cell is the node's total cost a year, hosting plus MPC egress, and its shar
 | row | consensus and leaf layout | average upload | big cloud | metered VPS | included-traffic dedicated | verdict |
 |---|---|---|---|---|---|---|
 | — | **no PQ MPC** (today's baseline) | — | $8,400 (13–26%) | $1,800 (3–6%) | $1,800 (3–6%) | cloud is already marginal |
-| 1 | **PQ-Gasper, leaves per duty** | 2–4 Mbps | $9,100–9,800 (14–30%) | $1,900–2,000 (3–6%) | $1,800 (3–6%) | ✅ MPC adds 0–4 points |
-| 2 | PQ-Gasper, six fixed leaves per epoch | 11–23 Mbps | $12,500–16,500 (19–51%) | $2,300–2,700 (3–8%) | $1,800 (3–6%) | ✅ on VPS; ❌ on cloud |
-| 4 | **PQ-DC**, leaves per duty | 61–122 Mbps | $29,000–50,000 (45–153%) | $4,200–6,600 (6–20%) | $1,900–2,100 (3–6%) | ⚠️ dedicated or VPS only; ❌ on cloud |
-| 5 | PQ-Gasper, **8 fixed leaves per slot** (`pq` branch today) | **490–980 Mbps** | $152,000–248,000 (**232–761%**) | $21,000–40,000 (32–124%) | $3,700–5,800 (6–18%), but it fills a 1 Gbps port | ❌ loss-making on cloud and metered VPS; ~75–150 keys per gigabit at best |
-| 6 | single layer, leaves fixed per slot | ~row 5, all built up front | — | — | — | ❌ the key expires once its pre-built leaves run out; staying live needs a PQ-signed rotation and a constant keygen treadmill |
+| 1 | **two layers, leaves per duty, finality every 6.4 min** | 2–4 Mbps | $9,100–9,800 (14–30%) | $1,900–2,000 (3–6%) | $1,800 (3–6%) | ✅ MPC adds 0–4 points |
+| 2 | **two layers, leaves per duty, finality every 12 s** | 61–122 Mbps | $29,000–50,000 (45–153%) | $4,200–6,600 (6–20%) | $1,900–2,100 (3–6%) | ⚠️ dedicated or VPS only; ❌ on cloud |
+| 3 | single layer, leaves per duty, re-keyed quarterly, finality every 6.4 min | as row 1 | as row 1, plus a one-off 1.9–3.8 TB to build the first quarter | as row 1 | as row 1 | ⚠️ as row 1, plus a key change per key per quarter |
+| 4 | single layer, leaves per duty, re-keyed quarterly, finality every 12 s | as row 2 | as row 2, plus a one-off 60–120 TB (~$5,000–10,000 of cloud egress) | as row 2, plus $600–1,200 one-off | as row 2 | ⚠️ needs gigabit links to onboard 150 keys in under two weeks |
+| 5 | two layers, six fixed leaves per epoch, finality every 6.4 min | 11–23 Mbps | $12,500–16,500 (19–51%) | $2,300–2,700 (3–8%) | $1,800 (3–6%) | ✅ on VPS; ❌ on cloud |
+| 6 | two layers, **8 fixed leaves per slot** (`pq` branch today) | **490–980 Mbps** | $152,000–248,000 (**232–761%**) | $21,000–40,000 (32–124%) | $3,700–5,800 (6–18%), but it fills a 1 Gbps port | ❌ loss-making on cloud and metered VPS; ~75–150 keys per gigabit at best |
+| 7 | single layer, leaves fixed per slot | ~row 6, all built up front | — | — | — | ❌ the key expires once its pre-built leaves run out; staying live needs a PQ-signed rotation and a constant keygen treadmill |
 
 **What this shows:**
 - **Margins are thin already.** At these fees, cloud hosting is 13–26% of an operator's revenue even before PQ, so
   DV operators run on VPS or dedicated servers.
-- **Row 1 costs almost nothing beyond today's hosting.** Delegated DVT stays as economic as it is now. Row 2 is fine on
+- **Row 1 costs almost nothing beyond today's hosting.** Delegated DVT stays as economic as it is now. Row 5 is fine on
   a VPS.
-- **PQ-DC costs up to a fifth of revenue on a VPS** and is loss-making in the cloud. Dedicated servers with included
+- **12 s finality (row 2) costs up to a fifth of revenue on a VPS** and is loss-making in the cloud. Dedicated servers with included
   traffic absorb it, if their uplink carries 61–122 Mbps.
-- **Row 5 makes an operator pay more than it earns** on cloud or metered VPS. On dedicated hardware, bandwidth rather
+- **Row 6 makes an operator pay more than it earns** on cloud or metered VPS. On dedicated hardware, bandwidth rather
   than price becomes the limit: about one gigabit port per 75–150 keys.
 - **Fixed hosting already needs scale.** Below ~40–80 keys (VPS) or ~190–390 keys (cloud) per node, hosting alone is
-  over 10% of an operator's revenue. Any layout that caps keys per node (row 5: ~2 keys on a standard 25 Mbps uplink)
+  over 10% of an operator's revenue. Any layout that caps keys per node (row 6: ~2 keys on a standard 25 Mbps uplink)
   rules out delegated DVT on standard hardware.
+
+### A bigger maximum balance under PQ-DC
+
+PQ-Gasper is very unlikely to change the 2048-ETH maximum effective balance. PQ-DC may be less constrained, and could
+raise it towards 2²⁰ ETH (~1M).
+- **One key per node.** With keys that size, a node running ~307,000 ETH needs one key, not 150.
+- **The bandwidth becomes negligible.** At 12 s finality that's ~0.4–0.8 Mbps of MPC upload, a few hundred dollars a
+  year of egress even in the cloud.
+- **The economics hold.** The operator's revenue on that stake is unchanged, so row 2 goes from 6–20% of revenue on a
+  VPS to about the no-PQ baseline.
+- **Faster finality stays affordable.** A larger maximum balance is the main lever that keeps it affordable for
+  delegated DVs.
 
 ## Own stake: four nodes you run yourself
 
@@ -65,11 +80,12 @@ more than ~10% of your rewards, delegating is the better deal.
 
 | row | what the PQ choice adds for one key | stake needed to stay under 10% |
 |---|---|---|
-| 1, PQ-Gasper, leaves per duty | nothing you'd notice: ~25 kbps of upload | ~500 ETH |
-| 2, PQ-Gasper, six fixed leaves per epoch | ~0.15 Mbps of upload | ~500 ETH |
-| 4, PQ-DC, leaves per duty | ~0.4–0.8 Mbps of upload | ~500 ETH |
-| 5, PQ-Gasper, 8 fixed leaves per slot | 3.3–6.5 Mbps of continuous upload per node. Fine on fibre, tight on cable or DSL. If the nodes are in the cloud, +$4,600–9,300 a year of egress | ~500 ETH at home; ~1,600–2,700 ETH in the cloud |
-| 6, single layer, leaves fixed per slot | every leaf built before the key registers; it expires when they run out, so it needs a rotation | — |
+| 1, two layers, leaves per duty, 6.4 min finality | nothing you'd notice: ~25 kbps of upload | ~500 ETH |
+| 2, two layers, leaves per duty, 12 s finality | ~0.4–0.8 Mbps of upload | ~500 ETH |
+| 3 and 4, single layer, leaves per duty | as rows 1 and 2, plus a first quarter built up front: 13–25 GB (6.4 min) or 0.4–0.8 TB (12 s) per node, days on a home line | ~500 ETH |
+| 5, two layers, six fixed leaves per epoch | ~0.15 Mbps of upload | ~500 ETH |
+| 6, two layers, 8 fixed leaves per slot | 3.3–6.5 Mbps of continuous upload per node. Fine on fibre, tight on cable or DSL. If the nodes are in the cloud, +$4,600–9,300 a year of egress | ~500 ETH at home; ~1,600–2,700 ETH in the cloud |
+| 7, single layer, leaves fixed per slot | every leaf built before the key registers; it expires when they run out, so it needs a rotation | — |
 
 Home internet is rarely metered, so the PQ choice mostly decides whether your upload keeps up. It doesn't change the
 bill until the nodes move to a cloud. Hardware to the attester spec costs more than the site's $1,000 default, which
