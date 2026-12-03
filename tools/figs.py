@@ -175,10 +175,104 @@ def roadmap(path):
           legend=[(CRIT, 'critical path'), (OFF, 'off the critical path'), (EXT, 'external dependency')], label_w=330)
 
 
+# ---------------------------------------------------------------------------------------------------------
+# 6. MPC upload per node against keys per node, for each near-term protocol option
+def _gb_per_tree(n, tm):
+    """MPC traffic each operator sends for one bottom tree (GB), from threshold-lean-xmss's traffic formula.
+    tm = the MPC's corruption threshold (t-1 at most, floor((n-1)/2) for honest majority)."""
+    from math import comb
+    G, W = 416.2e9, 0.1825e9          # AND gates per bottom tree; public table bytes per tree
+    return (G * 3 * tm / n / 8 + tm * W + comb(n, tm) * tm / n * W) / 1e9
+
+
+def bandwidth(path):
+    import math
+    YEAR, TREE, OTHER = 365 * 86400, 2 ** 16, 560          # seconds, leaves per bottom tree, non-attestation sigs/yr
+    epoch_round = (YEAR / 384 + OTHER) / TREE                   # PQ-Gasper, leaves per duty
+    gasper_slot = (YEAR / 384 + 8 * YEAR / 12) / TREE           # PQ-Gasper, 8 fixed leaves per slot (`pq` branch)
+    dc_dense = (YEAR / 12 + OTHER) / TREE                       # PQ-DC, a vote every 12 s, leaves per duty
+    dc_slot = (YEAR / 12 + 8 * YEAR / 12) / TREE                # PQ-DC, plus 8 fixed leaves per slot
+    options = [  # fixed colour order; dashes mark the layouts that reserve leaves they never use
+        ('PQ-Gasper, dense', epoch_round, SERIES[0], None),
+        ('PQ-DC (12 s), dense', dc_dense, SERIES[2], None),
+        ('PQ-Gasper, sparse', gasper_slot, SERIES[1], '6 4'),
+        ('PQ-DC (12 s), sparse', dc_slot, SERIES[3], '6 4'),
+    ]
+    clusters = [('3-of-4', _gb_per_tree(4, 1), _gb_per_tree(4, 2)),
+                ('5-of-7', _gb_per_tree(7, 3), _gb_per_tree(7, 4))]
+    mbps = lambda trees, gb, keys: keys * trees * gb * 8e3 / YEAR
+
+    W_, H_ = 1100, 540
+    L, T, B, gap, legend_w = 78, 112, 56, 84, 220
+    pw = (W_ - L - legend_w - gap) / 2
+    ph = H_ - T - B
+    xlo, xhi, ylo, yhi = 0, 3, -2, 4                            # log10 bounds: 1..1000 keys, 0.01..10,000 Mbps
+    s = Svg(W_, H_)
+    s.text(L, 28, 'Extra upload each node needs to keep making a DV\'s signing keys, by protocol option', size=16, fill=INK,
+           weight='bold')
+    s.text(L, 48, 'Average extra bandwidth used to generate group validator keys. One key = one validator of up to 2048 ETH. '
+                  'Log scales on both axes.', size=11, fill=MUTED)
+    s.text(L, 64, 'Solid: leaves spent only on signatures actually made (dense). '
+                  'Dashed: 8 leaves reserved for every type of duty in every slot (sparse).', size=11, fill=MUTED)
+    for ci, (cname, gb_lo, gb_hi) in enumerate(clusters):
+        x0 = L + ci * (pw + gap)
+        X = lambda k: x0 + pw * (math.log10(k) - xlo) / (xhi - xlo)
+        Y = lambda v: T + ph * (1 - (min(max(math.log10(v), ylo), yhi) - ylo) / (yhi - ylo))
+        s.text(x0, T - 26, f'{cname} cluster', size=12, fill=INK, weight='bold')
+        s.text(x0, T - 10, f'{gb_lo:.0f}-{gb_hi:.0f} GB to prepare each batch of 65,536 one-time keys', size=10, fill=MUTED)
+        for e in range(ylo, yhi + 1):
+            v = 10 ** e
+            s.line(x0, Y(v), x0 + pw, Y(v), stroke=GRID)
+            lab = {-2: '0.01 Mbps', -1: '0.1 Mbps', 0: '1 Mbps', 1: '10 Mbps', 2: '100 Mbps', 3: '1 Gbps',
+                   4: '10 Gbps'}[e]
+            s.text(x0 - 6, Y(v) + 4, lab, size=10, fill=MUTED, anchor='end')
+        for k in (1, 10, 100, 1000):
+            s.line(X(k), T, X(k), T + ph, stroke=GRID)
+            s.text(X(k), T + ph + 16, f'{k:,}', size=10, fill=MUTED, anchor='middle')
+        s.text(x0 + pw / 2, T + ph + 36, 'validator keys per node (1 key = one validator, up to 2048 ETH)', size=11,
+               fill=INK2, anchor='middle')
+        # budgets
+        s.line(x0, Y(10), x0 + pw, Y(10), stroke=INK2, width=1, dash='3 3')
+        s.text(x0 + 4, Y(10) - 5, 'spare upload on a standard node (~10 Mbps)', size=10, fill=INK2)
+        s.line(x0, Y(1000), x0 + pw, Y(1000), stroke=INK2, width=1, dash='3 3')
+        s.text(x0 + 4, Y(1000) - 5, 'a whole 1 Gbps port', size=10, fill=INK2)
+        s.line(X(150), T, X(150), T + ph, stroke=INK2, width=1, dash='1 3')
+        s.text(X(150) + 4, T + 12, '150 keys (~307k ETH)', size=10, fill=INK2)
+        ks = [10 ** (i / 20) for i in range(0, 61)]
+        for name, trees, color, dash in options:
+            lo = [(X(k), Y(mbps(trees, gb_lo, k))) for k in ks]
+            hi = [(X(k), Y(mbps(trees, gb_hi, k))) for k in ks]
+            d = 'M' + ' L'.join(f'{x:.1f},{y:.1f}' for x, y in lo + hi[::-1]) + ' Z'
+            s.add(f'<path d="{d}" fill="{color}" fill-opacity="0.14" stroke="none"/>')
+            mid = [(X(k), Y(mbps(trees, math.sqrt(gb_lo * gb_hi), k))) for k in ks]
+            s.path(mid, color, width=2, dash=dash)
+            m150 = mbps(trees, math.sqrt(gb_lo * gb_hi), 150)
+            s.dot(X(150), Y(m150), color, r=4)
+    # legend with the 150-key value for each option, per cluster
+    lx = W_ - legend_w + 8
+    s.text(lx, T - 26, 'At 150 keys per node', size=12, fill=INK, weight='bold')
+    y = T + 10
+    for name, trees, color, dash in options:
+        s.line(lx, y - 4, lx + 22, y - 4, stroke=color, width=3, dash=dash)
+        s.text(lx + 30, y, name, size=11, fill=INK)
+        for cname, gb_lo, gb_hi in clusters:
+            y += 16
+            a, b = mbps(trees, gb_lo, 150), mbps(trees, gb_hi, 150)
+            fmt = lambda v: f'{v:,.0f}' if v >= 10 else f'{v:.1f}'
+            s.text(lx + 30, y, f'{cname}: {fmt(a)}-{fmt(b)} Mbps', size=10, fill=INK2)
+        y += 26
+    s.text(lx, y + 6, 'PQ-Gasper: one attestation per', size=10, fill=MUTED)
+    s.text(lx, y + 20, '6.4-min epoch. PQ-DC: a finality', size=10, fill=MUTED)
+    s.text(lx, y + 34, 'vote every 12 s. Today\'s 2048-ETH', size=10, fill=MUTED)
+    s.text(lx, y + 48, 'maximum; bigger keys shift lines left.', size=10, fill=MUTED)
+    s.save(path, comment='Generated by tools/figs.py bandwidth(); traffic per tree from han0110/threshold-lean-xmss.')
+
+
 if __name__ == '__main__':
     keys('../docs/fig/keys.svg')
     pipeline('../docs/fig/pipeline.svg')
     lifecycle('../docs/fig/lifecycle.svg')
     slot('../docs/fig/slot.svg')
     roadmap('../docs/fig/roadmap.svg')
+    bandwidth('../docs/fig/bandwidth.svg')
     print('ok')
