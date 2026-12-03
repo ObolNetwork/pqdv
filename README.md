@@ -183,6 +183,20 @@ Two things set the cost:
   in tens of seconds or less; decoupled consensus (EIP-8453) as specified votes every 12 s.
 - **How the key spends its leaves.** One or two layers, and leaves per duty or fixed per slot.
 
+![MPC upload per node against keys per node, for 3-of-4 and 5-of-7 clusters](docs/fig/bandwidth.svg)
+
+**What that upload costs in egress.** These are yearly figures for a 3-of-4 node, at marginal rates: ~$0.01/GB on a
+metered VPS and ~$0.09/GB at a big cloud provider.
+
+| option | 1 key: data / VPS / cloud | 150 keys: data / VPS / cloud |
+|---|---|---|
+| PQ-Gasper, dense | 0.05–0.1 TB / ~$1 / $4–9 | 7–15 TB / $75–150 / $670–1,350 |
+| PQ-DC (12 s), dense | 1.6–3.2 TB / $16–32 / $140–290 | 240–470 TB / $2,400–4,700 / $21,000–43,000 |
+| PQ-Gasper, sparse | 13–25 TB / $130–250 / $1,100–2,300 | 1.9–3.8 PB / $19,000–38,000 / $170,000–340,000 |
+| PQ-DC (12 s), sparse | 14–28 TB / $140–290 / $1,300–2,600 | 2.1–4.3 PB / $21,000–43,000 / $190,000–380,000 |
+
+A 5-of-7 node sends about 1.2–1.8× more. Revenue comparisons are in [`docs/economics.md`](docs/economics.md).
+
 **At a glance.** Average MPC upload per node for a 3-of-4 cluster with **150 keys** (enterprise-capable), by
 finality-vote interval. Divide by 150 for one key.
 
@@ -279,7 +293,8 @@ exists as soon as that tree is built, so this works with threshold keys as well.
   enterprise-scale DVs within an ordinary node's budget.
 - **State the bottom-tree rule as an outcome:** a top key never certifies two roots. Threshold signers have no seed to
   derive trees from.
-- **A threshold profile for EIP-8310 keystores.** Separate PQ mnemonics are already expected in the derivation ERC.
+- **A threshold profile for PQ keystores.** ERC-8519 encrypts a seed and EIP-8310 keeps signing records; a DV holds
+  shares and public tables instead. ERC-8517's seed derivation already allows a PQ mnemonic separate from the BLS one.
 - **Weigh grinding (2²⁰ trials per signature) against verification cost.** For threshold signers it sits after
   consensus.
 
