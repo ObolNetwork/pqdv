@@ -89,6 +89,63 @@ library. There are three options, and a cluster could mix them across nodes.
   teams.
 - **Background MPC.** Option B also lets key generation run inside the TEE, so its shares never touch the host.
 
+### Dense leaves, chosen by the validator, specified in an ERC
+
+**Proposed direction (potuz).** The core protocol shouldn't care how a validator allocates its leaves, only that it
+never signs two messages at one leaf. Then DVs can use leaves densely, one per signature actually made, even if solo
+validators don't.
+- **Why it matters.** Dense allocation is what keeps DV key generation small: ~1.3 trees per key per year under
+  PQ-Gasper, against ~322 with 8 fixed leaves per slot.
+- **Why an ERC.** It would fix exactly how a DV maps duties to leaves:
+  - an attestation range indexed by epoch;
+  - counters for other duties;
+  - recording a leaf before releasing a share;
+  - how operators agree on the next free leaf.
+
+  That makes clusters, tools and slashing protection interoperable.
+- **What the spec would need to change.** Not much: the consensus-specs `pq` branch already lets some messages
+  choose their leaf.
+  - Every signature carries its leaf index. A voluntary exit may use any reserved leaf, and a builder bid any leaf in
+    its range (`is_builder_bid_leaf_index`).
+  - Dense slot duties would get the same treatment. Proposals, proposer preferences, payload envelopes, aggregates and
+    PTC votes would check that the leaf lies in a duty range, instead of equalling `compute_xmss_leaf_index(slot,
+    offset)`. That's about half a dozen checks across `beacon-chain.md`, `p2p-interface.md` and `fork-choice.md`.
+  - The fixed map stays a valid choice inside those ranges, so validators that keep it don't change.
+  - Attestations stay indexed by target epoch. That's already one leaf per epoch, and an aggregate proves all of a
+    committee's signatures at one leaf.
+- **Pruned keys need no spec change.** A verifier only checks the leaf it's given. Leaves never opened can be
+  anything.
+- **Single-layer keys are a larger change.** They need a new signature size and layout in the spec and in leanVM.
+- **On today's devnets,** a DV can live with the fixed map for a few days. Each extra day of slot duties costs one
+  more bottom tree.
+- **It also opens option C.** With a written spec for dense allocation and the share exchange, validator clients could
+  take part in a DV directly, holding their own shares, rather than charon holding key material at runtime.
+
+### Cluster shapes: BFT first, with a weaker key bound than BLS
+
+charon needs BFT consensus, so clusters keep the `n = 3f + 1` shapes: 3-of-4 and 5-of-7. Key generation by MPC built
+only on hashes is safe only while fewer than half the operators are corrupt. So a DKG-made PQ key tolerates fewer
+compromised operators than a BLS key of the same shape:
+
+| cluster | BLS key: compromised operators to forge | PQ DKG key: compromised operators to forge | consensus safety (f) | liveness |
+|---|---|---|---|---|
+| 3-of-4 | 3 | **2** | 1 | 1 |
+| 5-of-7 | 5 | **4** | 2 | 2 |
+| 5-of-6 (a 5f+1 consensus such as Minimmit) | 5 | **3** | 1 | 1 |
+
+- **The trade.** In a 3-of-4 cluster, two colluding operators can learn the key, where BLS needed three. Each extra
+  operator in 5-of-7 raises both bounds.
+- **5-of-6** pairs with the newer `n = 5f + 1` consensus protocols, such as Commonware's Minimmit; Solana's Alpenglow
+  takes a related approach. They finalise in fewer rounds, and the key tolerates two compromised operators.
+- **What libraries must support.** Libraries that only offer `n = 2t − 1` shapes (2-of-3, 3-of-5, 4-of-7) need these
+  BFT shapes added. The MPC runs at its honest-majority limit, and the signing threshold stays `t`.
+- **Security bar.**
+  - Key generation must abort if any party deviates (malicious security with abort). Identifying the culprit is a
+    nice-to-have.
+  - Dealerless only: no dealer ever sees a key.
+  - No coordinator the cluster depends on. Any operator can play that role, or the cluster's consensus decides, so
+    no single party or service is a point of trust or of liveness failure.
+
 ## 5. Who proves
 
 The signed aggregate includes the STARK proof the beacon node builds, and not every operator's beacon node will prove
