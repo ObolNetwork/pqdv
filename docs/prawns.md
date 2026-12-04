@@ -50,6 +50,15 @@ cut. The paper calls context-awareness its main contribution (p. 16).
 (B_χ·N^{4N}·p/q negligible) suggests q around 2^300 at N = 10, so LWE dimensions in the thousands: heavy, but only
 on the signing side.
 
+**Lattice assumptions [us, December 2026].** Anthropic published a quantum algorithm for search Module-LWE in late
+November 2026. It runs in quasi-polynomial time at fixed module rank, but the reported cost at ML-KEM-512 and
+ML-DSA-44 parameters is far beyond practical. It lowers long-term confidence in structured lattices, not in
+unstructured ones.
+- **Our path doesn't depend on it.** It uses `F_hash` and leanXMSS, both hash-based, and no lattice assumption.
+- **`F_lat` is affected indirectly.** It rests on a new structured assumption (Poly-LWR), and it was the only
+  variant with key-preserving resharing. An unstructured-LWE version would avoid the concern at a higher cost.
+- **Operator changes stay as above.** With `F_hash`, a change means a new key, or a resharing protocol of our own.
+
 ## 2. Statefulness and the threshold condition
 
 - **The condition [P p. 4, Fig. 3].** No signer coordination is assumed. To stop two disjoint quorums signing two
