@@ -34,12 +34,20 @@ in a way that costs DVs far more.
   that up. The `pq` branch's 8 leaves per slot need ~0.8 Gbps, and
   single-layer keys with slot-indexed leaves expire once their pre-built leaves run out. Without a PQ-signed rotation,
   that forces an exit ([table](#7-what-we-ask-of-ethereum)).
-- **What we ask of Ethereum: two things.**
-  1. **Keep two-layer keys.** They let a cluster register once and build bottom trees in the background. Single-layer
-     keys would make every DKG key expire once its pre-built leaves run out.
-  2. **Allocate leaves per duty, not per slot.** Fixed per-slot schedules, as in the `pq` branch, cost DVs ~250× more.
+- **What we ask of Ethereum.** PQ-Gasper looks likely to ship single-layer keys, with cheap re-keying expected once
+  decoupled consensus lands. For DVs that works if:
+  1. **validators can allocate leaves densely, one per signature made,** rather than on a fixed per-slot schedule. The
+     core protocol need not care how a validator allocates, and an ERC can specify the DV allocation exactly;
+  2. **pruned keys are allowed:** leaves a validator will never open may be arbitrary, so a DV builds ~3 years of
+     leaves, not 2³²;
+  3. **there's a way to move to a new key:** cheap rotation under decoupled consensus, and under PQ-Gasper a new
+     validator plus consolidation.
 
-  A few smaller points would also help, a higher maximum balance first. They're in [§7](#7-what-we-ask-of-ethereum).
+  With those three, a 3-of-4 cluster makes 3 years of keys for 150 validators in ~4–8 days at 500 Mbps:
+
+  ![How long a DV takes to make 3 years of keys](docs/fig/keygen-time.svg)
+
+  If PQ-Gasper turns out to be long-lived, two-layer keys remain the better design for DVs ([§7](#7-what-we-ask-of-ethereum)).
 - **Status:** the cryptography exists, the costs are known, and a registry lets DV keys go on-chain long before they
   sign anything.
   - **The registry.** EIP-8483 looks set to supersede EIP-8450. It still registers a two-layer leanXMSS key, but the
@@ -300,28 +308,20 @@ The choice is between the network paying on every signature and the signer payin
 - **Caveats.** The proving numbers come from one benchmark and assume each aggregator proves its whole committee.
   Gossip duplication isn't modelled, and the pre-aggregated figures are Tom's estimate, not a benchmark.
 
-**Our asks.** Both are attainable, and together they keep DKG-based DVs within an ordinary node's budget:
+**Our asks.** Each is attainable:
 
 | | ask | why it matters |
 |---|---|---|
-| 1 | **Keep two-layer keys** (2¹⁶ × 2¹⁶) | a cluster registers once, then builds each bottom tree in the background. With a single layer, every leaf must be built before registration and the key expires when they run out. Pre-aggregating the top layer recovers most of a single layer's speed |
-| 2 | **Allocate leaves per duty, not per slot** | every bottom tree is an MPC for a DV. Per-duty leaves need ~1.3 trees per key per year; the `pq` branch's 8 leaves per slot need ~322 (tables above) |
+| 1 | **Let validators allocate leaves densely,** one per signature made; an ERC specifies the DV allocation | every leaf a DV builds is MPC. Dense leaves need ~1.3 trees per key per year; the `pq` branch's 8 leaves per slot need ~322 (tables above). A written allocation also lets validator clients hold their own shares in a DV |
+| 2 | **Allow pruned keys:** leaves a validator never opens may be arbitrary | a single-layer DV key covers ~3 years of real leaves (~150–300 GB of MPC per operator), not 2³² |
+| 3 | **A path to a new key:** cheap rotation under decoupled consensus | under PQ-Gasper, an operator change or key expiry means a new validator plus consolidation (~$300–450 per key in forgone rewards, [`docs/economics.md`](docs/economics.md)) |
 
-**Smaller points.** Helpful, but not asks we'd trade against the two above:
-- **A higher maximum effective balance (2048 → 2¹⁷–2²⁰ ETH).** Every PQ cost is per key, so consolidated stake would
-  need 64–512× fewer keys. PQ-Gasper won't change it, but PQ-DC might. Under fast finality it's what keeps
-  enterprise-scale DVs within an ordinary node's budget.
-- **State the bottom-tree rule as an outcome:** a top key never certifies two roots. Threshold signers have no seed to
-  derive trees from.
-- **A threshold profile for PQ keystores.** ERC-8519 encrypts a seed and EIP-8310 keeps signing records; a DV holds
-  shares and public tables instead. ERC-8517's seed derivation already allows a PQ mnemonic separate from the BLS one.
-- **Weigh grinding (2²⁰ trials per signature) against verification cost.** For threshold signers it sits after
-  consensus.
+**If PQ-Gasper is long-lived, keep two-layer keys.** A cluster then registers with ~1 GB of key generation and builds
+bottom trees in the background, and operator changes reshare only the top layer. Pre-aggregating the top layer gives
+the network roughly single-layer costs (see the figure above).
 
-**Two things we don't ask for:**
-- **Key-authorized replacement**, where a key signs its successor. It's close to the most requested change in
-  Ladislaus's survey, withdrawal-credential rotation.
-- **A secret VRF.** It only feeds RANDAO reveals, so operators can share its seed.
+Smaller points, the things we no longer ask for, and the earlier asks are in
+[`docs/ethereum-design-decisions.md`](docs/ethereum-design-decisions.md).
 
 Why two-layer keys make staking more secure:
 - **No forced single point of failure.** Without a threshold-friendly key structure, every post-quantum validator key
