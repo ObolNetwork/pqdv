@@ -280,6 +280,26 @@ Details, prices, the solo case and issuance are in [`docs/economics.md`](docs/ec
 time recovers most of the signature-size and aggregation gain of a single layer. The signature over a bottom root
 exists as soon as that tree is built, so this works with threshold keys as well.
 
+**One layer or two: who pays, and when.** Smaller signatures cut the network's bandwidth and proving together.
+The choice is between the network paying on every signature and the signer paying before the key goes live.
+
+![One layer or two: network cost per signature against up-front key generation](docs/fig/layers.svg)
+
+| | network bytes per signature | network proving per signature | before the key goes live |
+|---|---|---|---|
+| two layers, stateless (today) | 2,404 B | ~2× | ~1 GB of DKG to register; trees built in the background |
+| two layers, top layer pre-aggregated | ~1,200 B | ~1× | as above, plus published top-layer certificates and a 0.5–1 GB cache per node |
+| single layer (height 32) | ~1,456 B | ~1× | the whole key lifetime: ~0.7 TB per DV key for 10 years at today's finality, ~20 TB at 12 s |
+
+- **Proving fits even at 1.4M validators.** Under PQ-Gasper, with leanVM's benchmark of ~2,000 aggregations per
+  second on a 12-core machine, proving a committee takes 0.5–1.4 s against a 2.4 s budget.
+- **Attestation gossip is the likelier bottleneck on home-scale nodes.** At 1M validators a subnet carries ~5 MB per
+  slot, arriving in about 1.8 s.
+- **Pre-aggregating the top layer gives the network roughly single-layer costs** without single-layer keys.
+- **A higher maximum balance cuts both,** because there are fewer signatures in total.
+- **Caveats.** The proving numbers come from one benchmark and assume each aggregator proves its whole committee.
+  Gossip duplication isn't modelled, and the pre-aggregated figures are Tom's estimate, not a benchmark.
+
 **Our asks.** Both are attainable, and together they keep DKG-based DVs within an ordinary node's budget:
 
 | | ask | why it matters |
