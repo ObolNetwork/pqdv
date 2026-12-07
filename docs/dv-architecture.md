@@ -103,21 +103,20 @@ validators don't.
   - how operators agree on the next free leaf.
 
   That makes clusters, tools and slashing protection interoperable.
-- **What the spec would need to change.** Not much: the consensus-specs `pq` branch already lets some messages
-  choose their leaf.
-  - Every signature carries its leaf index. A voluntary exit may use any reserved leaf, and a builder bid any leaf in
-    its range (`is_builder_bid_leaf_index`).
-  - Dense slot duties would get the same treatment. Proposals, proposer preferences, payload envelopes, aggregates and
-    PTC votes would check that the leaf lies in a duty range, instead of equalling `compute_xmss_leaf_index(slot,
-    offset)`. That's about half a dozen checks across `beacon-chain.md`, `p2p-interface.md` and `fork-choice.md`.
-  - The fixed map stays a valid choice inside those ranges, so validators that keep it don't change.
-  - Attestations stay indexed by target epoch. That's already one leaf per epoch, and an aggregate proves all of a
-    committee's signatures at one leaf.
-- **Pruned keys need no spec change.** A verifier only checks the leaf it's given. Leaves never opened can be
-  anything.
-- **Single-layer keys are a larger change.** They need a new signature size and layout in the spec and in leanVM.
-- **On today's devnets,** a DV can live with the fixed map for a few days. Each extra day of slot duties costs one
-  more bottom tree.
+- **What the spec changed (consensus-specs `pq`, 2026-12-04 and 12-05).**
+  - Verifiers no longer check which leaf a message is signed at: `xmss_verify` uses the leaf the signature carries,
+    and aggregate statements drop their leaf.
+  - The leaf layout moved to the honest validator guide, which gives a simple counter (`get_next_xmss_leaf_index`)
+    as an example and leaves the details to clients.
+  - Dense allocation is therefore already allowed, for attestations as well as other duties.
+- **What's still open:**
+  - **#5964** makes leaf protection normative. Its rules should read naturally for threshold signers: the leaf is
+    agreed by the cluster's consensus, each operator records it durably before releasing its share, and no single
+    process ever holds the key.
+  - **#5951** bounds the counter by the key's leaves. For a pruned key that's the range the key was built over, not
+    2³².
+- **Pruned keys are supported** by the reference library (`from_seed_pruned` over a leaf range). A pruned key's public
+  key differs from the full key of the same seed, which doesn't matter for registration.
 - **It also opens option C.** With a written spec for dense allocation and the share exchange, validator clients could
   take part in a DV directly, holding their own shares, rather than charon holding key material at runtime.
 

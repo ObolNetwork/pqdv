@@ -34,20 +34,22 @@ in a way that costs DVs far more.
   that up. The `pq` branch's 8 leaves per slot need ~0.8 Gbps, and
   single-layer keys with slot-indexed leaves expire once their pre-built leaves run out. Without a PQ-signed rotation,
   that forces an exit ([table](#7-what-we-ask-of-ethereum)).
-- **What we ask of Ethereum.** PQ-Gasper looks likely to ship single-layer keys, with cheap re-keying expected once
-  decoupled consensus lands. For DVs that works if:
-  1. **validators can allocate leaves densely, one per signature made,** rather than on a fixed per-slot schedule. The
-     core protocol need not care how a validator allocates, and an ERC can specify the DV allocation exactly;
-  2. **pruned keys are allowed:** leaves a validator will never open may be arbitrary, so a DV builds ~3 years of
-     leaves, not 2³²;
-  3. **there's a way to move to a new key:** cheap rotation under decoupled consensus, and under PQ-Gasper a new
-     validator plus consolidation.
+- **Where Ethereum stands (December 2026).** The consensus-specs `pq` branch has adopted most of what DVs need:
+  1. **single-layer leanXMSS:** one tree of height 32, 64 chains per one-time key, 1,556 B signatures;
+  2. **leaves chosen by the signer:** verifiers no longer check which leaf a message uses, and the validator guide
+     gives a simple counter as an example. DVs can allocate densely, one leaf per signature made;
+  3. **pruned keys:** the reference library builds a key over a chosen range of leaves, so a DV builds ~3 years of
+     leaves, not 2³².
 
-  With those three, a 3-of-4 cluster makes 3 years of keys for 150 validators in ~4–8 days at 500 Mbps:
+  **What's left to ask:**
+  - **a way to move to a new key:** cheap rotation under decoupled consensus, and under PQ-Gasper a new validator
+    plus consolidation;
+  - **leaf-protection rules that fit threshold signers** (consensus-specs #5964 and #5951);
+  - **an ERC for the DV leaf allocation,** so validator clients can hold their own shares.
+
+  A 3-of-4 cluster makes 3 years of keys for 150 validators in ~5–9 days at 500 Mbps:
 
   ![How long a DV takes to make 3 years of keys](docs/fig/keygen-time.svg)
-
-  If PQ-Gasper turns out to be long-lived, two-layer keys remain the better design for DVs ([§7](#7-what-we-ask-of-ethereum)).
 - **Status:** the cryptography exists, the costs are known, and a registry lets DV keys go on-chain long before they
   sign anything.
   - **The registry.** EIP-8483 looks set to supersede EIP-8450. It still registers a two-layer leanXMSS key, but the
@@ -297,7 +299,7 @@ The choice is between the network paying on every signature and the signer payin
 |---|---|---|---|
 | two layers, stateless (today) | 2,404 B | ~2× | ~1 GB of DKG to register; trees built in the background |
 | two layers, top layer pre-aggregated | ~1,200 B | ~1× | as above, plus published top-layer certificates and a 0.5–1 GB cache per node |
-| single layer (height 32) | ~1,456 B | ~1× | the whole key lifetime: ~0.7 TB per DV key for 10 years at today's finality, ~20 TB at 12 s |
+| single layer (height 32, now in the spec) | 1,556 B | ~1× (100 Keccak-f per verify, against 186) | the whole key lifetime: ~0.5–1.1 TB per DV key for 10 years at today's finality, ~17–35 TB at 12 s |
 
 - **Proving fits even at 1.4M validators.** Under PQ-Gasper, with leanVM's benchmark of ~2,000 aggregations per
   second on a 12-core machine, proving a committee takes 0.5–1.4 s against a 2.4 s budget.
@@ -308,17 +310,18 @@ The choice is between the network paying on every signature and the signer payin
 - **Caveats.** The proving numbers come from one benchmark and assume each aggregator proves its whole committee.
   Gossip duplication isn't modelled, and the pre-aggregated figures are Tom's estimate, not a benchmark.
 
-**Our asks.** Each is attainable:
+**Our asks.** The first two are now in the consensus-specs `pq` branch (December 2026):
 
-| | ask | why it matters |
+| | ask | status |
 |---|---|---|
-| 1 | **Let validators allocate leaves densely,** one per signature made; an ERC specifies the DV allocation | every leaf a DV builds is MPC. Dense leaves need ~1.3 trees per key per year; the `pq` branch's 8 leaves per slot need ~322 (tables above). A written allocation also lets validator clients hold their own shares in a DV |
-| 2 | **Allow pruned keys:** leaves a validator never opens may be arbitrary | a single-layer DV key covers ~3 years of real leaves (~150–300 GB of MPC per operator), not 2³² |
-| 3 | **A path to a new key:** cheap rotation under decoupled consensus | under PQ-Gasper, an operator change or key expiry means a new validator plus consolidation (~$300–450 per key in forgone rewards, [`docs/economics.md`](docs/economics.md)) |
+| 1 | **Let validators allocate leaves densely,** one per signature made | ✅ verifiers no longer check leaves, and signers choose them (a counter is the guide's example). Dense leaves need ~1.3 trees' worth of one-time keys per key per year, against ~322 for the old 8 leaves per slot |
+| 2 | **Allow pruned keys:** leaves a validator never opens may be arbitrary | ✅ the reference library builds pruned keys. A 3-year DV key is ~165–330 GB of MPC per operator, not 2³² leaves |
+| 3 | **A path to a new key:** cheap rotation under decoupled consensus | open. Under PQ-Gasper, an operator change or key expiry means a new validator plus consolidation (~$300–450 per key in forgone rewards, [`docs/economics.md`](docs/economics.md)) |
+| 4 | **Leaf-protection rules that fit threshold signers** | open. #5964 makes the rules normative, and #5951 bounds the counter by the key's leaves. Both should allow leaves agreed by a cluster's consensus, and a pruned key's own range |
+| 5 | **An ERC for the DV leaf allocation** | ours to write. It lets validator clients hold their own shares in a DV |
 
-**If PQ-Gasper is long-lived, keep two-layer keys.** A cluster then registers with ~1 GB of key generation and builds
-bottom trees in the background, and operator changes reshare only the top layer. Pre-aggregating the top layer gives
-the network roughly single-layer costs (see the figure above).
+**Two layers** would still suit DVs better if PQ-Gasper turns out to be long-lived: register with ~1 GB of key
+generation, build trees in the background, and reshare only the top layer on operator changes.
 
 Smaller points, the things we no longer ask for, and the earlier asks are in
 [`docs/ethereum-design-decisions.md`](docs/ethereum-design-decisions.md).

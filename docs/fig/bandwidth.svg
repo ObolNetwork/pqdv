@@ -101,7 +101,7 @@
 <text x="918.0" y="212.0" font-size="10" fill="#52514e" text-anchor="start" font-weight="normal">5-of-7: 107-143 Mbps</text>
 <line x1="888.0" y1="234.0" x2="910.0" y2="234.0" stroke="#eb6834" stroke-width="3" stroke-dasharray="6 4"/>
 <text x="918.0" y="238.0" font-size="11" fill="#0b0b0b" text-anchor="start" font-weight="normal">PQ-Gasper, sparse</text>
-<text x="918.0" y="254.0" font-size="10" fill="#52514e" text-anchor="start" font-weight="normal">3-of-4: 483-968 Mbps</text>
+<text x="918.0" y="254.0" font-size="10" fill="#52514e" text-anchor="start" font-weight="normal">3-of-4: 483-967 Mbps</text>
 <text x="918.0" y="270.0" font-size="10" fill="#52514e" text-anchor="start" font-weight="normal">5-of-7: 860-1,147 Mbps</text>
 <line x1="888.0" y1="292.0" x2="910.0" y2="292.0" stroke="#eda100" stroke-width="3" stroke-dasharray="6 4"/>
 <text x="918.0" y="296.0" font-size="11" fill="#0b0b0b" text-anchor="start" font-weight="normal">PQ-DC (12 s), sparse</text>
