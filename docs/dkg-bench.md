@@ -96,7 +96,8 @@ at 1 Gbps, against ~32 days at 100 Mbps.
 ## Caveats
 
 - **2-of-3 only.** 3-of-4, 5-of-7 and 5-of-6 need the MPC to run on a different sharing from signing, which the code
-  doesn't do yet. Their DKG key falls to `floor((n-1)/2)` compromised operators (see
+  doesn't do yet. A PQ threshold key in those shapes can be forged by 2 (3-of-4), 3 (5-of-7) or 2 (5-of-6) compromised
+  operators, through the DKG's honest-majority bound or through equivocation at one leaf (see
   [dv-architecture](dv-architecture.md)).
 - **No resume.** A failed ceremony restarts from the beginning. Building a key as smaller ceremonies, each restartable
   on its own, would bound the loss.

@@ -122,20 +122,51 @@ validators don't.
 
 ### Cluster shapes: BFT first, with a weaker key bound than BLS
 
-charon needs BFT consensus, so clusters keep the `n = 3f + 1` shapes: 3-of-4 and 5-of-7. Key generation by MPC built
-only on hashes is safe only while fewer than half the operators are corrupt. So a DKG-made PQ key tolerates fewer
-compromised operators than a BLS key of the same shape:
+charon needs BFT consensus, so clusters keep the `n = 3f + 1` shapes: 3-of-4 and 5-of-7. A PQ threshold key
+tolerates fewer compromised operators than a BLS key of the same shape, for two reasons:
+1. **Key generation by MPC built only on hashes** is safe only while fewer than half the operators are corrupt.
+2. **Equivocation breaks a one-time key** (see below). With f+1 corrupt operators, consensus safety fails and two
+   quorums can sign two different messages at the same leaf. With BLS that is a slashable double vote. With a one-time
+   key, it lets anyone forge further messages at that leaf, offline.
 
-| cluster | BLS key: compromised operators to forge | PQ DKG key: compromised operators to forge | consensus safety (f) | liveness |
+| cluster | BLS key: compromised operators to forge | PQ threshold key: compromised operators to forge | consensus safety (f) | liveness |
 |---|---|---|---|---|
 | 3-of-4 | 3 | **2** | 1 | 1 |
-| 5-of-7 | 5 | **4** | 2 | 2 |
-| 5-of-6 (a 5f+1 consensus such as Minimmit) | 5 | **3** | 1 | 1 |
+| 5-of-7 | 5 | **3** | 2 | 2 |
+| 5-of-6 (a 5f+1 consensus such as Minimmit) | 5 | **2** | 1 | 1 |
 
-- **The trade.** In a 3-of-4 cluster, two colluding operators can learn the key, where BLS needed three. Each extra
-  operator in 5-of-7 raises both bounds.
+The PQ column is the smaller of two bounds:
+- the DKG's honest-majority bound, `floor((n-1)/2) + 1`;
+- the equivocation bound, `f + 1`.
+
+For 3-of-4 they coincide. For 5-of-7 and 5-of-6, equivocation is the tighter bound, and it applies even with a trusted
+dealer.
+
+**Why equivocation is a forgery, not just a slashing.**
+- leanXMSS signs one message per leaf, and a signature reveals one chain value per chain. Anyone can hash those values
+  forward.
+- Two signatures at one leaf reveal, per chain, the lower of their two positions. A third message can be forged if its
+  encoding sits at or above those positions on every chain.
+- For single-layer leanXMSS (64 chains, `TARGET_SUM` 133), our calculation
+  ([`tools/two_sig_forgery.py`](../tools/two_sig_forgery.py)) puts the work for such a forgery at about 2⁶² hashes for
+  a typical pair of signatures, and 2⁵⁴ for the most favourable 1% of pairs.
+- Attackers who choose the second message after seeing the first can push it lower.
+- The forgery is computed offline, with no deadline, and verifiers no longer check which leaf a message uses. So it can
+  be any message:
+  - a voluntary exit;
+  - slashing evidence;
+  - proposer preferences that redirect a future proposal's fee recipient.
+
+**Raising the bound.**
+- An authorisation rule restores the DKG bound for 5-of-7: honest operators release shares only after `6` of `7` agree
+  on the leaf and message (an agreement quorum above `(n + corrupt)/2`). The cost is that liveness falls to one offline
+  operator.
+- 4-of-7 avoids the DKG's integrity gap, but not equivocation.
+
+- **The trade.** In a 3-of-4 cluster, two colluding operators can learn the key, where BLS needed three. 5-of-7 needs
+  three, or four with the stricter authorisation rule.
 - **5-of-6** pairs with the newer `n = 5f + 1` consensus protocols, such as Commonware's Minimmit; Solana's Alpenglow
-  takes a related approach. They finalise in fewer rounds, and the key tolerates two compromised operators.
+  takes a related approach. They finalise in fewer rounds, but their consensus breaks at two corrupt operators, so the key tolerates only one.
 - **What libraries must support.** Libraries that only offer `n = 2t − 1` shapes (2-of-3, 3-of-5, 4-of-7) need these
   BFT shapes added. The MPC runs at its honest-majority limit, and the signing threshold stays `t`.
 - **Security bar.**
