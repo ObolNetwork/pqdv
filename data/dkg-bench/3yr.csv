@@ -1,0 +1,2 @@
+t,n,leaves,concurrency,batch_size,upload_mbps,rtt_ms,dkg_wall_s,ceremony_s,sent_bytes_max,sent_bytes_per_leaf,chain_rounds,key_rounds,ands,peak_rss_bytes_max,sign_ms_median,signatures_verified,host_cpus,commit,started
+2,3,262144,24,128,0,0,2310.75,2296.3,231525384192,883199,198,100,1835947524096,1797382144,239.4,16/16,12,cb22914,2026-12-07T16:24:46
