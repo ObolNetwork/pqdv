@@ -34,6 +34,9 @@ ways, each operator earns 0.25–0.5% of the rewards on the stake its cluster ru
 
 Each cell is the node's total cost a year, hosting plus MPC egress, and its share of that revenue in brackets.
 
+The MPC traffic in this table spans the earlier formula's range for 3-of-4. Our measured model puts it at about 84% of
+each range's upper end, so read the egress part of each range near its top.
+
 | row | consensus and leaf layout | average upload | big cloud | metered VPS | included-traffic dedicated | verdict |
 |---|---|---|---|---|---|---|
 | — | **no PQ MPC** (today's baseline) | — | $8,400 (13–26%) | $1,800 (3–6%) | $1,800 (3–6%) | cloud is already marginal |
@@ -77,27 +80,30 @@ consensus then makes re-keying cheap.
 - A DV builds each key for its lifetime up front, pruned to the leaves it will use.
 - We plan for **3 years of keys with leaves allocated per duty**: ~248,000 one-time keys, about 3.8 bottom trees'
   worth.
-- With the single-layer parameters the spec adopted in December 2026 (64 chains per one-time key), threshold-lean-xmss's
-  traffic formula gives 43–87 GB per 65,536 one-time keys for 3-of-4. That's **~165–330 GB of MPC traffic per key per
-  operator**.
+- With the single-layer parameters the spec adopted in December 2026 (64 chains per one-time key), our traffic model
+  gives 72.6 GB per 65,536 one-time keys for 3-of-4. That's **~275 GB of MPC traffic per key per operator**.
+  - The model matches our measured runs to 0.2–0.3% at 2-of-3 and 3-of-4 ([dkg-bench](dkg-bench.md)).
+  - It replaces an earlier formula that was exact only for n = 2t − 1 clusters and gave a 43–87 GB range for 3-of-4.
+  - 5-of-7 is ~1.08× 3-of-4.
 
-Key generation is roughly bandwidth-bound, so the time is that traffic divided by the upload available for the MPC:
+Key generation is roughly upload-bound up to ~500 Mbps, so the time is that traffic divided by the upload available for
+the MPC. At 1 Gbps and above, round trips and compute start to matter ([dkg-bench](dkg-bench.md)):
 
 ![How long a DV takes to make 3 years of keys](fig/keygen-time.svg)
 
 | keys per node (data each operator sends) | 10 Mbps | 25 Mbps | 100 Mbps | 500 Mbps | 1 Gbps |
 |---|---|---|---|---|---|
-| 1 (0.16–0.33 TB) | 37 h–3 d | 15–29 h | 4–7 h | 44 min–1.5 h | 22–44 min |
-| 10 (1.6–3.3 TB) | 15–31 d | 6–12 d | 37 h–3 d | 7–15 h | 4–7 h |
-| 50 (8–16 TB) | 3–5 mo | 1–2 mo | 8–15 d | 37 h–3 d | 18–37 h |
-| 100 (16–33 TB) | 5–10 mo | 2–4 mo | 15–31 d | 3–6 d | 37 h–3 d |
-| 150, Lido-sized (25–49 TB) | 8–15 mo | 3–6 mo | 23–46 d | 5–9 d | 2–5 d |
-| 200 (33–66 TB) | 10–20 mo | 4–8 mo | 30 d–2 mo | 6–12 d | 3–6 d |
+| 1 (0.27 TB) | 3 d | 24 h | 6 h | 1 h | 37 min |
+| 10 (2.7 TB) | 25 d | 10 d | 3 d | 12 h | 6 h |
+| 50 (14 TB) | 4 mo | 51 d | 13 d | 3 d | 31 h |
+| 100 (27 TB) | 8 mo | 3 mo | 25 d | 5 d | 3 d |
+| 150, Lido-sized (41 TB) | 13 mo | 5 mo | 38 d | 8 d | 4 d |
+| 200 (55 TB) | 17 mo | 7 mo | 51 d | 10 d | 5 d |
 
 **What the table shows:**
 - **One key is easy on any link.**
-- **Enterprise onboarding is tolerable at ~100 Mbps and comfortable at ~500 Mbps.** 150 keys take 3–7 weeks at
-  100 Mbps and about 5–9 days at 500 Mbps. Either fits the ~2–9 months between the registration contract going live
+- **Enterprise onboarding is tolerable at ~100 Mbps and comfortable at ~500 Mbps.** 150 keys take ~5 weeks at
+  100 Mbps and about 8 days at 500 Mbps. Either fits the ~2–9 months between the registration contract going live
   and the consensus layer reading registrations.
 - **The bandwidth only has to be temporary.** Onboarding happens once, so the links can be rented for it.
 - **Pruning matters as much as layer count.** A two-layer key with an unpruned top tree costs about two trees to
@@ -118,7 +124,7 @@ Key generation is roughly bandwidth-bound, so the time is that traffic divided b
 
 A single-layer key can't be reshared cheaply, so changing a cluster's operators means a new key, which means a new
 validator:
-1. **Generate the new key** by DKG among the new operator set: ~165–330 GB per key per operator (above).
+1. **Generate the new key** by DKG among the new operator set: ~275 GB per key per operator (above).
 2. **Deposit 32 ETH** to a new validator and wait out the activation queue.
 3. **Consolidate the old validator's remaining ~2,016 ETH** into the new one. The old validator stops earning for
    about 27 hours (256 epochs) before its balance moves across.
