@@ -177,14 +177,24 @@ def roadmap(path):
 
 # ---------------------------------------------------------------------------------------------------------
 # 6. MPC upload per node against keys per node, for each near-term protocol option
-def _gb_per_tree(n, tm, chains=58):
-    """MPC traffic each operator sends per 65,536 one-time keys (GB), from threshold-lean-xmss's traffic formula.
-    tm = the MPC's corruption threshold (t-1 at most, floor((n-1)/2) for honest majority).
-    chains = WOTS chains per one-time key: 58 in the two-layer leanXMSS, 64 in the single-layer one (Dec 2026)."""
+def _bytes_per_leaf(n, t, chains=64):
+    """MPC bytes each operator sends per one-time key in a t-of-n DKG with an honest-majority MPC (m = floor((n-1)/2)),
+    collector mode: AND gates, Rerand, opening copies, and, when t-1 > m, the conversion from the signing sharing to the
+    MPC sharing. Matches our measurements: 883,199 B measured against 881,624 modelled (2-of-3), and 1,110,804 against
+    1,108,206 (3-of-4), both with 64 chains. Model from our design note on BFT shapes; collector traffic checked
+    against threshold-lean-xmss's reshare."""
     from math import comb
-    G = 2 ** 16 * (chains * 3 + 1) * 36288                       # AND gates per 65,536 one-time keys
-    W = 2 ** 16 * chains * 48                                     # public table bytes per 65,536 one-time keys
-    return (G * 3 * tm / n / 8 + tm * W + comb(n, tm) * tm / n * W) / 1e9
+    m = (n - 1) // 2
+    steps = chains * 3 + 1                                         # hashes per one-time key: 3 per chain, plus the leaf
+    G, W = steps * 36288, chains * 48 + 16                         # AND gates; public output bytes per key
+    a = min(n - m - 1, (2 * n - m - 2) / n)                        # bits per AND per operator (peer or collector mode)
+    return G * a / 8 + (n - m - 1) * W + m * comb(n, m) / n * W + comb(n, t - 1) * (t - 1 - m) / n * 16 * steps
+
+
+def _gb_per_tree(n, t, chains=64):
+    """GB each operator sends per 65,536 one-time keys (one tree's worth). chains: 58 in the two-layer leanXMSS,
+    64 in the single-layer one (Dec 2026)."""
+    return _bytes_per_leaf(n, t, chains) * 2 ** 16 / 1e9
 
 
 def bandwidth(path):
@@ -200,8 +210,8 @@ def bandwidth(path):
         ('PQ-Gasper, sparse', gasper_slot, SERIES[1], '6 4'),
         ('PQ-DC (12 s), sparse', dc_slot, SERIES[3], '6 4'),
     ]
-    clusters = [('3-of-4', _gb_per_tree(4, 1), _gb_per_tree(4, 2)),
-                ('5-of-7', _gb_per_tree(7, 3), _gb_per_tree(7, 4))]
+    clusters = [('3-of-4', _gb_per_tree(4, 3, 58), _gb_per_tree(4, 3, 58)),
+                ('5-of-7', _gb_per_tree(7, 5, 58), _gb_per_tree(7, 5, 58))]
     mbps = lambda trees, gb, keys: keys * trees * gb * 8e3 / YEAR
 
     W_, H_ = 1100, 540
@@ -221,7 +231,7 @@ def bandwidth(path):
         X = lambda k: x0 + pw * (math.log10(k) - xlo) / (xhi - xlo)
         Y = lambda v: T + ph * (1 - (min(max(math.log10(v), ylo), yhi) - ylo) / (yhi - ylo))
         s.text(x0, T - 26, f'{cname} cluster', size=12, fill=INK, weight='bold')
-        s.text(x0, T - 10, f'{gb_lo:.0f}-{gb_hi:.0f} GB to prepare each batch of 65,536 one-time keys', size=10, fill=MUTED)
+        s.text(x0, T - 10, f'{gb_lo:.0f} GB to prepare each batch of 65,536 one-time keys', size=10, fill=MUTED)
         for e in range(ylo, yhi + 1):
             v = 10 ** e
             s.line(x0, Y(v), x0 + pw, Y(v), stroke=GRID)
@@ -327,7 +337,7 @@ def layers(path):
     for name, b, thr, c in schemes:
         s.path([(X(n), Y(n / 512 * (b + 200) / 1e6)) for n in ns], c, width=2)
     # 3. DV key material to build before registering (3-of-4 DKG), per key, vs planned key lifetime
-    gb = math.sqrt(_gb_per_tree(4, 1, 64) * _gb_per_tree(4, 2, 64))
+    gb = _gb_per_tree(4, 3, 64)
     lts = [10 ** (-1 + i / 20) for i in range(0, 41)]       # 0.1 .. 10 years
     X, Y, x0 = panel(2, 'DV keygen before registering, per key', '3-of-4 DKG; leaves per duty', lts, 0.1, 10, 0.1,
                      100000, [(0.1, '5 wk'), (1, '1 yr'), (10, '10 yr')],
@@ -355,7 +365,7 @@ def keygen_time(path):
     import math
     YEAR = 365 * 86400
     trees = (3 * YEAR / 384 + 3 * 560) / 2 ** 16                 # 3 years, leaves per duty, PQ-Gasper
-    lo, hi = _gb_per_tree(4, 1, 64), _gb_per_tree(4, 2, 64)     # 3-of-4, single-layer leanXMSS (64 chains)
+    lo = hi = _gb_per_tree(4, 3, 64)                             # 3-of-4, single-layer leanXMSS (64 chains)
     keys = [1, 10, 50, 100, 150, 200]
     bws = [10, 25, 100, 500, 1000]                               # Mbps
 
@@ -376,8 +386,8 @@ def keygen_time(path):
     s = Svg(W_, H_)
     s.text(24, 30, 'How long a DV takes to make 3 years of keys', size=16, fill=INK, weight='bold')
     s.text(24, 50, 'Time for one operator, 3-of-4 cluster, leaves per duty under PQ-Gasper: ~248,000 one-time keys '
-                   'per key, ~150-300 GB of MPC each.', size=11, fill=MUTED)
-    s.text(24, 66, 'Under each key count: the total data each operator sends. Assumes the MPC is bandwidth-bound.',
+                   'per key, ~275 GB of MPC each (measured traffic model).', size=11, fill=MUTED)
+    s.text(24, 66, 'Under each key count: the total data each operator sends. Upload-bound; at 1 Gbps round trips can dominate (dkg-bench).',
            size=11, fill=MUTED)
     s.text(L + cw * len(bws) / 2, T - 26, 'upload available for key generation', size=11, fill=INK2, anchor='middle')
     for j, b in enumerate(bws):
@@ -388,14 +398,14 @@ def keygen_time(path):
         y = T + ch * i
         s.text(L - 14, y + 19, f'{k}' + (' (Lido-sized)' if k == 150 else ''), size=12, fill=INK, anchor='end',
                weight='bold')
-        s.text(L - 14, y + 34, f'{tb(k * lo * trees)} - {tb(k * hi * trees)} sent', size=10, fill=INK2, anchor='end')
+        s.text(L - 14, y + 34, f'{tb(k * lo * trees)} sent', size=10, fill=INK2, anchor='end')
         for j, b in enumerate(bws):
             a, c = (k * g * trees * 8 / (b / 1000) for g in (lo, hi))
             idx = sum(c > e for e in edges)
             fill = ramp[idx]
             s.rect(L + cw * j + 1, y + 1, cw - 2, ch - 2, fill, rx=4)
             ink = '#ffffff' if idx >= 4 else INK
-            s.text(L + cw * j + cw / 2, y + ch / 2 + 5, f'{fmt(a)} - {fmt(c)}', size=13, fill=ink, anchor='middle',
+            s.text(L + cw * j + cw / 2, y + ch / 2 + 5, f'{fmt(a)}', size=13, fill=ink, anchor='middle',
                    weight='bold')
     ly = T + ch * len(keys) + 26
     labels = ['under 1 h', 'under 1 day', 'under 1 week', 'under 1 month', 'under 4 months', 'longer']
@@ -468,7 +478,7 @@ def bench_scaling(path):
     rows = _bench_rows()
     plain = sorted((r for r in rows if not r['upload_mbps'] and not r['rtt_ms']), key=lambda r: r['leaves'])
     _, compute, per_leaf, _ = _bench_model(rows)
-    model_gb = _gb_per_tree(3, 1, 64) / 2 ** 16                  # pqdv's formula, GB per leaf
+    model_gb = _bytes_per_leaf(3, 2, 64) / 1e9                   # pqdv's traffic model, GB per leaf
     W_, H_ = 1000, 470
     L, T, B, gap = 80, 112, 80, 90
     pw, ph = (W_ - L - gap - 30) / 2, H_ - T - B

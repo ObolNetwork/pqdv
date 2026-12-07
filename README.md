@@ -47,7 +47,7 @@ in a way that costs DVs far more.
   - **leaf-protection rules that fit threshold signers** (consensus-specs #5964 and #5951);
   - **an ERC for the DV leaf allocation,** so validator clients can hold their own shares.
 
-  A 3-of-4 cluster makes 3 years of keys for 150 validators in ~5–9 days at 500 Mbps:
+  A 3-of-4 cluster makes 3 years of keys for 150 validators in ~8 days at 500 Mbps (measured traffic, upload-bound):
 
   ![How long a DV takes to make 3 years of keys](docs/fig/keygen-time.svg)
 - **Status:** the cryptography exists, the costs are known, and a registry lets DV keys go on-chain long before they
@@ -172,8 +172,8 @@ Model and assumptions: [`docs/dkg-and-mpc-costs.md`](docs/dkg-and-mpc-costs.md).
 
 **Measured (December 2026).** Our port of a dealerless threshold leanXMSS DKG to single-layer keys built a ~3-year
 2-of-3 key (262,144 leaves) in 38.5 min. It sent 231.5 GB per operator, which matches the traffic model above, and every
-test signature verified with leanVM. At real cluster round-trip times, latency rather than bandwidth sets the pace:
-[`docs/dkg-bench.md`](docs/dkg-bench.md).
+test signature verified with leanVM. A 3-of-4 cluster, the BFT shape, now works too, sending 1.26× as much. At real
+cluster round-trip times, latency rather than bandwidth sets the pace: [`docs/dkg-bench.md`](docs/dkg-bench.md).
 
 ## 6. A validator's life
 
@@ -205,12 +205,12 @@ metered VPS and ~$0.09/GB at a big cloud provider.
 
 | option | 1 key: data / VPS / cloud | 150 keys: data / VPS / cloud |
 |---|---|---|
-| PQ-Gasper, dense | 0.05–0.1 TB / ~$1 / $4–9 | 7–15 TB / $75–150 / $670–1,350 |
-| PQ-DC (12 s), dense | 1.6–3.2 TB / $16–32 / $140–290 | 240–470 TB / $2,400–4,700 / $21,000–43,000 |
-| PQ-Gasper, sparse | 13–25 TB / $130–250 / $1,100–2,300 | 1.9–3.8 PB / $19,000–38,000 / $170,000–340,000 |
-| PQ-DC (12 s), sparse | 14–28 TB / $140–290 / $1,300–2,600 | 2.1–4.3 PB / $21,000–43,000 / $190,000–380,000 |
+| PQ-Gasper, dense | 0.08 TB / ~$1 / ~$7 | 12.5 TB / ~$125 / ~$1,100 |
+| PQ-DC (12 s), dense | 2.6 TB / ~$26 / ~$240 | ~400 TB / ~$4,000 / ~$36,000 |
+| PQ-Gasper, sparse | 21 TB / ~$210 / ~$1,900 | 3.2 PB / ~$32,000 / ~$290,000 |
+| PQ-DC (12 s), sparse | 24 TB / ~$240 / ~$2,100 | 3.6 PB / ~$36,000 / ~$320,000 |
 
-A 5-of-7 node sends about 1.2–1.8× more. Revenue comparisons are in [`docs/economics.md`](docs/economics.md).
+A 5-of-7 node sends about 1.08× more. These use our measured traffic model, which matches a 3-of-4 run to 0.24%. Revenue comparisons are in [`docs/economics.md`](docs/economics.md).
 
 **At a glance.** Average MPC upload per node for a 3-of-4 cluster with **150 keys** (enterprise-capable), by
 finality-vote interval. Divide by 150 for one key.
@@ -304,7 +304,7 @@ The choice is between the network paying on every signature and the signer payin
 |---|---|---|---|
 | two layers, stateless (today) | 2,404 B | ~2× | ~1 GB of DKG to register; trees built in the background |
 | two layers, top layer pre-aggregated | ~1,200 B | ~1× | as above, plus published top-layer certificates and a 0.5–1 GB cache per node |
-| single layer (height 32, now in the spec) | 1,556 B | ~1× (100 Keccak-f per verify, against 186) | the whole key lifetime: ~0.5–1.1 TB per DV key for 10 years at today's finality, ~17–35 TB at 12 s |
+| single layer (height 32, now in the spec) | 1,556 B | ~1× (100 Keccak-f per verify, against 186) | the whole key lifetime: ~0.9 TB per DV key for 10 years at today's finality, ~29 TB at 12 s |
 
 - **Proving fits even at 1.4M validators.** Under PQ-Gasper, with leanVM's benchmark of ~2,000 aggregations per
   second on a 12-core machine, proving a committee takes 0.5–1.4 s against a 2.4 s budget.
@@ -320,7 +320,7 @@ The choice is between the network paying on every signature and the signer payin
 | | ask | status |
 |---|---|---|
 | 1 | **Let validators allocate leaves densely,** one per signature made | ✅ verifiers no longer check leaves, and signers choose them (a counter is the guide's example). Dense leaves need ~1.3 trees' worth of one-time keys per key per year, against ~322 for the old 8 leaves per slot |
-| 2 | **Allow pruned keys:** leaves a validator never opens may be arbitrary | ✅ the reference library builds pruned keys. A 3-year DV key is ~165–330 GB of MPC per operator, not 2³² leaves |
+| 2 | **Allow pruned keys:** leaves a validator never opens may be arbitrary | ✅ the reference library builds pruned keys. A 3-year 3-of-4 DV key is ~275 GB of MPC per operator, not 2³² leaves |
 | 3 | **A path to a new key:** cheap rotation under decoupled consensus | open. Under PQ-Gasper, an operator change or key expiry means a new validator plus consolidation (~$300–450 per key in forgone rewards, [`docs/economics.md`](docs/economics.md)) |
 | 4 | **Leaf-protection rules that fit threshold signers** | open. #5964 makes the rules normative, and #5951 bounds the counter by the key's leaves. Both should allow leaves agreed by a cluster's consensus, and a pruned key's own range |
 | 5 | **An ERC for the DV leaf allocation** | ours to write. It lets validator clients hold their own shares in a DV |

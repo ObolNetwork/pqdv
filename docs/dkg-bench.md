@@ -7,7 +7,7 @@ They aren't a product benchmark.
 
 ## What runs
 
-- **A 2-of-3 cluster with no dealer:**
+- **2-of-3, 3-of-5 and 3-of-4 clusters with no dealer** (3-of-4 since 12-07: see [3-of-4](#3-of-4)):
   - key generation is an MPC with only symmetric primitives (CDI05 replicated sharing plus a Keccak circuit);
   - the Goyal–Song check aborts if an operator cheats;
   - signing uses the PRAWNS threshold PRF in two rounds, with no MPC.
@@ -93,12 +93,40 @@ per-leaf compute.
 With more RAM, more batches in flight would bring the 35 ms case toward the upload floor. 150 such keys take ~6 days
 at 1 Gbps, against ~32 days at 100 Mbps.
 
+## 3-of-4
+
+3-of-4 is the BFT shape charon runs, and the first one where n ≠ 2t − 1.
+- **Two sharings.** Signing keeps its 3-of-4 replicated sharing: six two-member terms, each held by two operators.
+  The MPC needs a sharing that can multiply, so it runs on a second one with privacy 1: four one-member terms, each
+  held by three operators.
+- **The conversion.**
+  - For every signing term and hash input, both holders compute the term's PRF output locally.
+  - They split it across the MPC terms with a fresh mask, and one of them sends a 16 B correction to the operator who
+    lacks it.
+  - The correction joins the existing cheating check, so a holder that feeds the MPC a value inconsistent with its
+    co-holder makes every honest operator abort before anything is opened.
+  - The MPC-only keys are erased after the final vote.
+- **The cheating check carries over.** The Goyal–Song batch check holds at four operators with privacy 1 because
+  products of degree-1 shares have degree 2 ≤ n − 1. This is argued, not formally proven.
+- **Tested.**
+  - All four 3-member quorums sign every tested leaf with byte-identical signatures that leanVM accepts.
+  - Each operator in turn was made to cheat in the conversion, and every honest operator aborted.
+
+| leaves | sent per leaf per operator | peak RAM per operator | wall time (shared host) |
+|---|---|---|---|
+| 1,024 | 1,110,804 B (mean) | 0.82–0.91 GB | 24.9 s |
+| 4,096 | 1,110,804 B (mean) | 0.90–1.04 GB | 89.4 s |
+
+That is 1.26× 2-of-3 and within 0.24% of our traffic model (1,108,206 B), so a ~3-year 3-of-4 key sends ~275 GB per
+operator. The model replaces pqdv's earlier formula, which was exact only for n = 2t − 1 and understated 3-of-4 at its
+low end. Data: [`data/dkg-bench/3of4.csv`](../data/dkg-bench/3of4.csv).
+
 ## Caveats
 
-- **2-of-3 only.** 3-of-4, 5-of-7 and 5-of-6 need the MPC to run on a different sharing from signing, which the code
-  doesn't do yet. A PQ threshold key in those shapes can be forged by 2 (3-of-4), 3 (5-of-7) or 2 (5-of-6) compromised
-  operators, through the DKG's honest-majority bound or through equivocation at one leaf (see
-  [dv-architecture](dv-architecture.md)).
+- **5-of-7 and 5-of-6 aren't supported yet.** With 3 corrupt of 7 (or 2 of 6), one signing term's holders can all be
+  corrupt and feed the MPC a wrong value, which breaks the key's integrity at the leaves they pick. A PQ threshold key
+  can be forged by 2 (3-of-4), 3 (5-of-7) or 2 (5-of-6) compromised operators, through the DKG's honest-majority bound
+  or through equivocation at one leaf (see [dv-architecture](dv-architecture.md)).
 - **No resume.** A failed ceremony restarts from the beginning. Building a key as smaller ceremonies, each restartable
   on its own, would bound the loss.
 - **The vote isn't on a true broadcast.** The unanimous vote at the end of a ceremony runs over point-to-point
