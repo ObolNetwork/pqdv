@@ -70,6 +70,37 @@ Issue 1 below is kept for the record. The current DV costs are in [`economics.md
 | Deposits | no signature; a leanXMSS-signed preregistration binds key, withdrawal credentials and VRF root |
 | Exits | execution-layer requests, leanXMSS-signed, verified by the system contract; anyone can submit one |
 
+### Deposit, withdrawal, consolidation and exit contracts
+
+As of the `pq` branch in December 2026, **the existing execution-layer contracts stay.** Requests keep their formats,
+and a few fields change meaning:
+
+| contract or request | after the fork |
+|---|---|
+| **deposit contract** (unchanged) | the 48-byte `pubkey` is 16 zero bytes followed by the 32-byte XMSS key. Deposits carry no signature: the first 32 bytes of the 96-byte signature field are the new validator's VRF root. The contract never checked BLS signatures, so its `deposit_data_root` check still works |
+| **withdrawal requests** (EIP-7002, unchanged) | the same padded XMSS key in the pubkey field. Requests that name a BLS key are ignored after the fork. A full exit by the withdrawal address (`amount = 0`) still needs no validator signature |
+| **consolidation requests** (EIP-7251, unchanged) | the same padded XMSS keys; BLS-keyed requests are ignored |
+| **preregistration** (new system contracts, request types `0x07` validator, `0x08` builder) | binds an XMSS key to its withdrawal credentials (and VRF root), signed by the key. The contract checks the signature. Stops front-running, now that deposits carry no signature |
+| **voluntary exits** (new system contract, request type `0x09`) | the validator signs its exit with XMSS, the contract checks it, and anyone can submit it. Exits leave the block body. `VoluntaryExitRequest` carries only the pubkey; the exit's EIP is still `EIPXXXX` |
+| **PQ registration** (EIP-8483 predeploy, now in Heze) | before the fork, the withdrawal address registers the XMSS key and VRF root |
+| `BLSToExecutionChange` | disabled |
+
+- **Legacy requests.** A deposit naming a BLS key after the fork creates a validator with a placeholder key, which is
+  exited at once and refunded through the sweep.
+- **An alternative design.** EIPs PR #12235 ("Post-quantum-ready deposit contract", Kev, Tom Wambsgans, Thomas
+  Coratger, Draft) proposes a second deposit contract:
+  - variable-length keys (up to 8 KB), a scheme ID and opaque credential metadata;
+  - no deposit Merkle tree;
+  - a system call that retires BLS deposits.
+
+  Single-layer leanXMSS fits the old 48-byte field, so the `pq` branch doesn't need it.
+- **For DVs and staking contracts.**
+  - A withdrawal-address contract that sends EIP-7002 or EIP-7251 requests keeps working if it can supply the
+    validator's new padded XMSS key. One that only knows BLS keys can't.
+  - Exits signed by the validator go to the new exit contract.
+- **Ask for the exit EIP.** Sign over the chain only, with no epoch or fork version, so pre-signed exits stay valid
+  indefinitely, as EIP-7044 did for BLS exits.
+
 ## 2. Issues for distributed validators
 
 ### Issue 1: fixed per-slot allocation costs ~100× the MPC
@@ -148,15 +179,21 @@ Issue 1 below is kept for the record. The current DV costs are in [`economics.md
   root may stay. If a key generation is rerun, the cluster keeps signer state for every key it handed over until the
   fork settles which one is registered.
 
-### Issue 4: deposits, preregistrations and exits use reserved leaves
+### Issue 4: deposits, preregistrations and exits need leaves set aside
 
-- **Each one-off message consumes a reserved leaf.** The proof of possession (leaf 0 in EIP-8483), preregistrations
-  and each pre-signed exit take one of 2^15 reserved leaves, in bottom tree 0. That tree can be a few real one-time keys plus filler.
-- **Pre-signed exits.** Today's pre-signed BLS exits are void after the fork. Clusters that hand exits to stake
-  owners need to pre-sign leanXMSS exit requests. Each uses a fresh reserved leaf, so a cluster has to record which
-  leaves it has spent.
-- **Deposit front-running.** New validators preregister, signed at a reserved leaf, before depositing. That's one
-  more threshold signature in the cluster-creation flow.
+- **One-off messages each use a leaf.** That covers the proof of possession (leaf 0, consensus-specs #5941),
+  preregistrations and each pre-signed exit.
+  - The `pq` branch first reserved the first 2^15 leaves for these. Since the December move to a free leaf counter,
+    the spec just says "a new leaf".
+  - For DVs, our leaf-allocation layout reserves them again: leaf 0 for the proof of possession, leaves 1…R for the
+    preregistration and exits, and the duty counter after that. The pruned key includes them from day one.
+- **Pre-signed exits.** Today's pre-signed BLS exits are void after the fork.
+  - A pre-signed exit spends its leaf when it's signed, not when it's published, so it never races the duty counter.
+  - A cluster can sign the preregistration and a few exits during cluster creation, while the ceremony holds the
+    shares, and hand them to the stake owner.
+  - Otherwise it signs them later in a normal session, or the withdrawal address exits through EIP-7002.
+- **Deposit front-running.** New validators preregister, signed by the new key, before depositing. That's one more
+  threshold signature in the cluster-creation flow.
 
 ### Issue 5: STARK aggregation for aggregators
 
