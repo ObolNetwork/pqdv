@@ -173,7 +173,8 @@ Model and assumptions: [`docs/dkg-and-mpc-costs.md`](docs/dkg-and-mpc-costs.md).
 **Measured (December 2026).** Our port of a dealerless threshold leanXMSS DKG to single-layer keys built a ~3-year
 2-of-3 key (262,144 leaves) in 38.5 min. It sent 231.5 GB per operator, which matches the traffic model above, and every
 test signature verified with leanVM. A 3-of-4 cluster, the BFT shape, now works too, sending 1.26× as much. At real
-cluster round-trip times, latency rather than bandwidth sets the pace: [`docs/dkg-bench.md`](docs/dkg-bench.md).
+cluster round-trip times, latency rather than bandwidth sets the pace. A charon spike signs a PQ attestation in
+~0.14 s at 35 ms RTT (~0.35 s at 140 ms) against a 1.8 s window: [`docs/dkg-bench.md`](docs/dkg-bench.md).
 
 ## 6. A validator's life
 
