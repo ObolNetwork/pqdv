@@ -121,6 +121,51 @@ That is 1.26× 2-of-3 and within 0.24% of our traffic model (1,108,206 B), so a 
 operator. The model replaces pqdv's earlier formula, which was exact only for n = 2t − 1 and understated 3-of-4 at its
 low end. Data: [`data/dkg-bench/3of4.csv`](../data/dkg-bench/3of4.csv).
 
+## Signing in a slot: the charon spike
+
+**How far the proof of concept is (December 2026).** All of it is local, on our fork; none of it runs on a public chain
+yet.
+- **Library:**
+  - dealerless DKG for 2-of-3, 3-of-5 and 3-of-4;
+  - pruned single-layer keys, and a VRF seed the group knows;
+  - an ERC-2335-shaped share keystore with an SSZ public cache;
+  - a signer API for validator clients, and a C interface.
+- **charon spike:** charon's QBFT decides (signing root, leaf). Each node's round-1 share rides on its COMMIT, then one
+  round-2 exchange produces a standard 1,556 B signature. It runs at 2-of-3 and 3-of-4, with:
+  - crash tests (any one node down);
+  - Byzantine tests (equivocating leaders, bad shares, round changes);
+  - checks that no round-1 share leaves before the value is locked, and that no leaf signs twice.
+- **EIP-8483 registration:** the cluster signs the proof of possession at leaf 0, and the PQ registration contract
+  under review for Hegota (ethereum/sys-asm#60) accepts it in a local EVM test.
+
+![A DV attestation after its due time](fig/attestation-timing.svg)
+
+**Timings.** The BLS row is measured on a 4-of-6 cluster on Sepolia (co-located, 2.6 ms RTT). The other rows are
+modelled at 35 ms, typical for large mainnet clusters, and at 140 ms, the slow tail. The PQ rows use the spike's
+measured QBFT and signing times (3-of-4, emulated links).
+
+| median RTT between operators | BLS (modelled) | PQ, two rounds after agreement | PQ, round 1 on QBFT COMMIT |
+|---|---|---|---|
+| 35 ms | ~94 ms | ~160 ms | ~143 ms |
+| 140 ms | ~304 ms | ~423 ms | ~353 ms |
+
+**Is it worrying? No, for attestations.**
+- **The window is 1.8 s.** Attestations are due at 3.0 s and pq-devnet aggregators stop collecting at 4.8 s. Even at
+  140 ms RTT a PQ DV is done in ~0.35–0.42 s.
+- **PQ signing costs about one extra network hop over BLS.** BLS needs one partial-signature exchange after agreement.
+  PRAWNS needs one too, once round 1 rides on the QBFT COMMIT, plus ~50 ms of compute.
+  - The compute is the randomizer grind, the shares, a durable leaf record and a final verify.
+  - The spike's compute includes three fsyncs per node, so there's room to cut it.
+- **Two rounds after agreement cost one more one-way hop** (17–70 ms here). So a scheme that signs in a single exchange
+  after agreement saves at most that over PRAWNS's two-round form. It saves nothing over the COMMIT form.
+- **The tail is QBFT's, not the signature's.** If QBFT's first round times out, the duty decides about a second later,
+  for BLS and PQ alike.
+- **Not yet measured:**
+  - real validator clients and beacon nodes;
+  - proposals (block plus payload envelope, both on the hot path);
+  - many validators per node;
+  - the aggregator's STARK proving after 4.8 s, which is the aggregator's budget, not the DV's.
+
 ## Caveats
 
 - **5-of-7 and 5-of-6 aren't supported yet.** With 3 corrupt of 7 (or 2 of 6), one signing term's holders can all be
