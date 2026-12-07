@@ -18,6 +18,15 @@ A snapshot of two live designs, both moving weekly. First written 2026-11-24 aga
 
 Numbers come from `tools/cost_model.py --pq`.
 
+**Update, 2026-12-07.** The `pq` branch has since moved on from what this page analyses:
+- **Single-layer leanXMSS:** height 32, 64 chains, 1,556 B signatures.
+- **Signer-chosen leaves:** verifiers no longer check leaves, and the 8-leaves-per-slot map is now only a guide
+  example, replaced by a counter. That resolves Issue 1.
+- **Pruned keys** in the reference library.
+- **EIP-8483 moved to Heze,** and the PTC shrank to 128 members.
+
+Issue 1 below is kept for the record. The current DV costs are in [`economics.md`](economics.md).
+
 ## TL;DR
 
 - **Gasper isn't the problem. Fixed leaf allocation is.** Every validator message except attestations signs at

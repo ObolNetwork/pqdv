@@ -177,11 +177,13 @@ def roadmap(path):
 
 # ---------------------------------------------------------------------------------------------------------
 # 6. MPC upload per node against keys per node, for each near-term protocol option
-def _gb_per_tree(n, tm):
-    """MPC traffic each operator sends for one bottom tree (GB), from threshold-lean-xmss's traffic formula.
-    tm = the MPC's corruption threshold (t-1 at most, floor((n-1)/2) for honest majority)."""
+def _gb_per_tree(n, tm, chains=58):
+    """MPC traffic each operator sends per 65,536 one-time keys (GB), from threshold-lean-xmss's traffic formula.
+    tm = the MPC's corruption threshold (t-1 at most, floor((n-1)/2) for honest majority).
+    chains = WOTS chains per one-time key: 58 in the two-layer leanXMSS, 64 in the single-layer one (Dec 2026)."""
     from math import comb
-    G, W = 416.2e9, 0.1825e9          # AND gates per bottom tree; public table bytes per tree
+    G = 2 ** 16 * (chains * 3 + 1) * 36288                       # AND gates per 65,536 one-time keys
+    W = 2 ** 16 * chains * 48                                     # public table bytes per 65,536 one-time keys
     return (G * 3 * tm / n / 8 + tm * W + comb(n, tm) * tm / n * W) / 1e9
 
 
@@ -276,7 +278,7 @@ def layers(path):
     schemes = [  # (label, signature bytes, aggregation throughput sig/s on leanVM's M4 Max benchmark, colour)
         ('two layers, stateless (today)', 2404, 2000, SERIES[0]),
         ('two layers, top layer pre-aggregated', 1200, 4000, SERIES[6]),
-        ('single layer, height 32', 1456, 4000, SERIES[2]),
+        ('single layer, height 32 (spec)', 1556, 3700, SERIES[2]),
     ]
     W_, H_ = 1100, 500
     L, T, B, gap = 70, 118, 70, 70
@@ -325,7 +327,7 @@ def layers(path):
     for name, b, thr, c in schemes:
         s.path([(X(n), Y(n / 512 * (b + 200) / 1e6)) for n in ns], c, width=2)
     # 3. DV key material to build before registering (3-of-4 DKG), per key, vs planned key lifetime
-    gb = math.sqrt(_gb_per_tree(4, 1) * _gb_per_tree(4, 2))
+    gb = math.sqrt(_gb_per_tree(4, 1, 64) * _gb_per_tree(4, 2, 64))
     lts = [10 ** (-1 + i / 20) for i in range(0, 41)]       # 0.1 .. 10 years
     X, Y, x0 = panel(2, 'DV keygen before registering, per key', '3-of-4 DKG; leaves per duty', lts, 0.1, 10, 0.1,
                      100000, [(0.1, '5 wk'), (1, '1 yr'), (10, '10 yr')],
@@ -353,7 +355,7 @@ def keygen_time(path):
     import math
     YEAR = 365 * 86400
     trees = (3 * YEAR / 384 + 3 * 560) / 2 ** 16                 # 3 years, leaves per duty, PQ-Gasper
-    lo, hi = _gb_per_tree(4, 1), _gb_per_tree(4, 2)             # 3-of-4 traffic per tree (GB)
+    lo, hi = _gb_per_tree(4, 1, 64), _gb_per_tree(4, 2, 64)     # 3-of-4, single-layer leanXMSS (64 chains)
     keys = [1, 10, 50, 100, 150, 200]
     bws = [10, 25, 100, 500, 1000]                               # Mbps
 

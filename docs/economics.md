@@ -77,7 +77,9 @@ consensus then makes re-keying cheap.
 - A DV builds each key for its lifetime up front, pruned to the leaves it will use.
 - We plan for **3 years of keys with leaves allocated per duty**: ~248,000 one-time keys, about 3.8 bottom trees'
   worth.
-- At threshold-lean-xmss's 39–79 GB per tree for 3-of-4, that's **~150–300 GB of MPC traffic per key per operator**.
+- With the single-layer parameters the spec adopted in December 2026 (64 chains per one-time key), threshold-lean-xmss's
+  traffic formula gives 43–87 GB per 65,536 one-time keys for 3-of-4. That's **~165–330 GB of MPC traffic per key per
+  operator**.
 
 Key generation is roughly bandwidth-bound, so the time is that traffic divided by the upload available for the MPC:
 
@@ -85,17 +87,17 @@ Key generation is roughly bandwidth-bound, so the time is that traffic divided b
 
 | keys per node (data each operator sends) | 10 Mbps | 25 Mbps | 100 Mbps | 500 Mbps | 1 Gbps |
 |---|---|---|---|---|---|
-| 1 (0.15–0.3 TB) | 33 h–3 d | 13–27 h | 3–7 h | 40–80 min | 20–40 min |
-| 10 (1.5–3 TB) | 14–28 d | 6–11 d | 33 h–3 d | 7–13 h | 3–7 h |
-| 50 (7.5–15 TB) | 2–5 mo | 28–55 d | 7–14 d | 33 h–3 d | 17–33 h |
-| 100 (15–30 TB) | 5–9 mo | 2–4 mo | 14–28 d | 3–6 d | 33 h–3 d |
-| 150, Lido-sized (22–45 TB) | 7–14 mo | 3–5 mo | 21–42 d | 4–8 d | 2–4 d |
-| 200 (30–60 TB) | 9–18 mo | 4–7 mo | 28–55 d | 6–11 d | 3–6 d |
+| 1 (0.16–0.33 TB) | 37 h–3 d | 15–29 h | 4–7 h | 44 min–1.5 h | 22–44 min |
+| 10 (1.6–3.3 TB) | 15–31 d | 6–12 d | 37 h–3 d | 7–15 h | 4–7 h |
+| 50 (8–16 TB) | 3–5 mo | 1–2 mo | 8–15 d | 37 h–3 d | 18–37 h |
+| 100 (16–33 TB) | 5–10 mo | 2–4 mo | 15–31 d | 3–6 d | 37 h–3 d |
+| 150, Lido-sized (25–49 TB) | 8–15 mo | 3–6 mo | 23–46 d | 5–9 d | 2–5 d |
+| 200 (33–66 TB) | 10–20 mo | 4–8 mo | 30 d–2 mo | 6–12 d | 3–6 d |
 
 **What the table shows:**
 - **One key is easy on any link.**
-- **Enterprise onboarding is tolerable at ~100 Mbps and comfortable at ~500 Mbps.** 150 keys take 3–6 weeks at
-  100 Mbps and about a week at 500 Mbps. Either fits the ~2–9 months between the registration contract going live
+- **Enterprise onboarding is tolerable at ~100 Mbps and comfortable at ~500 Mbps.** 150 keys take 3–7 weeks at
+  100 Mbps and about 5–9 days at 500 Mbps. Either fits the ~2–9 months between the registration contract going live
   and the consensus layer reading registrations.
 - **The bandwidth only has to be temporary.** Onboarding happens once, so the links can be rented for it.
 - **Pruning matters as much as layer count.** A two-layer key with an unpruned top tree costs about two trees to
@@ -116,7 +118,7 @@ Key generation is roughly bandwidth-bound, so the time is that traffic divided b
 
 A single-layer key can't be reshared cheaply, so changing a cluster's operators means a new key, which means a new
 validator:
-1. **Generate the new key** by DKG among the new operator set: ~150–300 GB per key per operator (above).
+1. **Generate the new key** by DKG among the new operator set: ~165–330 GB per key per operator (above).
 2. **Deposit 32 ETH** to a new validator and wait out the activation queue.
 3. **Consolidate the old validator's remaining ~2,016 ETH** into the new one. The old validator stops earning for
    about 27 hours (256 epochs) before its balance moves across.
@@ -127,17 +129,17 @@ Costs per 2048-ETH key, at ~2.5% rewards and $1,700/ETH:
 |---|---|
 | 2,016 ETH not earning for ~27 h | ~0.16 ETH (~$270) |
 | 32 ETH not earning in the activation queue: 7 / 30 / 45 days | ~0.015 / 0.066 / 0.10 ETH (~$25 / $110 / $170) |
-| MPC egress for the new key: metered VPS / big cloud | ~$1.5–3 / ~$13–27 |
+| MPC egress for the new key: metered VPS / big cloud | ~$1.6–3.3 / ~$15–30 |
 | **total** | **~0.17–0.26 ETH (~$300–450)**, mostly forgone rewards |
 
 For a whole deployment the costs add up:
 
 | | 1 key | 150 keys (Lido-sized) |
 |---|---|---|
-| onboarding: MPC data each operator sends | 0.15–0.3 TB | 22–45 TB |
-| onboarding egress: metered VPS / big cloud | ~$1.5–3 / ~$13–27 | ~$225–450 / ~$2,000–4,000 |
+| onboarding: MPC data each operator sends | 0.16–0.33 TB | 25–49 TB |
+| onboarding egress: metered VPS / big cloud | ~$1.6–3.3 / ~$15–30 | ~$250–500 / ~$2,200–4,400 |
 | one operator change: forgone rewards (stake owner) | ~0.17–0.26 ETH (~$300–450) | ~26–38 ETH (~$44,000–66,000) |
-| one operator change: egress (operators), metered VPS / big cloud | ~$1.5–3 / ~$13–27 | ~$225–450 / ~$2,000–4,000 |
+| one operator change: egress (operators), metered VPS / big cloud | ~$1.6–3.3 / ~$15–30 | ~$250–500 / ~$2,200–4,400 |
 | cluster fee for comparison: 2% of rewards, per year | ~1 ETH (~$1,700) | ~154 ETH (~$260,000) |
 
 **Who pays:**
