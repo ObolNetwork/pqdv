@@ -170,6 +170,11 @@ Per validator, per node, Keccak-f in 3–4-party Boolean MPC:
 
 Model and assumptions: [`docs/dkg-and-mpc-costs.md`](docs/dkg-and-mpc-costs.md).
 
+**Measured (December 2026).** Our port of a dealerless threshold leanXMSS DKG to single-layer keys built a ~3-year
+2-of-3 key (262,144 leaves) in 38.5 min. It sent 231.5 GB per operator, which matches the traffic model above, and every
+test signature verified with leanVM. At real cluster round-trip times, latency rather than bandwidth sets the pace:
+[`docs/dkg-bench.md`](docs/dkg-bench.md).
+
 ## 6. A validator's life
 
 ![Lifecycle](docs/fig/lifecycle.svg)
@@ -388,6 +393,7 @@ architecture is in [`docs/dv-architecture.md`](docs/dv-architecture.md):
 | [`docs/dv-architecture.md`](docs/dv-architecture.md) | how charon runs a PQ DV: VC middleware, where shares live, who proves, PQ transport and node identity, devnet milestones |
 | [`docs/two-layer-keys.md`](docs/two-layer-keys.md) | the two-layer design: options, sizes, security rules, DV design, prior art |
 | [`docs/prawns.md`](docs/prawns.md) | PRAWNS construction, threshold condition, randomness, why key generation needs MPC |
+| [`docs/dkg-bench.md`](docs/dkg-bench.md) | measured: a dealerless 2-of-3 DKG on single-layer leanXMSS, its scaling, latency and 3-year projections, with data in [`data/dkg-bench`](data/dkg-bench) |
 | [`docs/dkg-and-mpc-costs.md`](docs/dkg-and-mpc-costs.md) | cost model: per-hash MPC costs, key generation, storage, earlier BLAKE2s and Poseidon estimates |
 | [`docs/ethereum-design-decisions.md`](docs/ethereum-design-decisions.md) | the two asks and smaller points, maximum balance, equivocation rules, The Extremely Lean Chain |
 | [`docs/alternatives.md`](docs/alternatives.md) | helpers that may only cost liveness, TEE, FHE, Stoffel MPC, Flock, Project Eleven's announced Strongpoint MPC |
