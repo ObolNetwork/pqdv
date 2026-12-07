@@ -51,26 +51,47 @@ sent.
 
 ![DKG time against RTT](fig/dkg-latency.svg)
 
-**Latency, not bandwidth, sets the pace at real cluster RTTs.**
-- Each batch of 128 chains needs ~200 MPC rounds, so a ceremony costs about 100–120 round trips per wave of batches in
-  flight.
-- Raising the batches in flight from 24 to 96 cut a 1,024-leaf DKG at 140 ms from 308 s to 86 s, for ~0.8 GB more RAM
-  per operator.
-- Signing took 30–50 ms on a fast link and about two round trips plus an acknowledgement at higher RTTs (346 ms at
-  140 ms RTT).
+**At real cluster RTTs, round trips set the pace, not bandwidth.**
+- Each batch of 128 chains needs ~200 MPC rounds. A ceremony therefore costs about 110 round trips per wave of batches
+  in flight.
+- Signing took 30–50 ms on a fast link. At higher RTTs it takes about two round trips plus an acknowledgement: 346 ms
+  at 140 ms RTT, 260 ms at 35 ms.
+
+**Real RTTs are lower than the 140 ms we first assumed.** Obol's monitoring, over 24 hours in December 2026, shows:
+
+| clusters | median peer RTT |
+|---|---|
+| most large 6–7-operator mainnet clusters | 14–38 ms |
+| two other large clusters | 59–66 ms |
+| a co-located 6-operator cluster | 2.9 ms |
+| a few small clusters | over 130 ms |
+
+![DKG time against batches in flight](fig/dkg-inflight.svg)
+
+**More batches in flight hide the round trips until compute is the limit.**
+- At 35 ms, raising the batches in flight from 24 to 144 cut a 4,096-leaf DKG from 309 s to 68 s.
+- At 15 ms, 144 in flight reached 47 s, close to this host's compute floor of 38 s.
+- Each batch in flight costs ~14 MB of RAM per operator, 2.3 GB at 144.
+- Compute and round trips overlap only partly. Their quadrature sum, √(compute² + latency²), fits every run within
+  ~10%, except two compute-bound runs slowed by another job on the host.
 
 ![3-year key time by link](fig/dkg-heat-link.svg)
 
 ![3 years of keys per node](fig/dkg-heat-keys.svg)
 
-The two heatmaps project these runs to a 3-year key. Time is the slowest of three parts, each calibrated on the runs
-above:
-- compute;
-- upload, from the bytes per leaf;
-- round trips, from the round trips per wave.
+**The heatmaps project these runs to a 3-year key** with 144 batches in flight. Time is the larger of two terms:
+- upload, from the measured bytes per leaf;
+- the quadrature sum of compute and round trips.
 
-The compute figure comes from three operators sharing one host, so the projection is pessimistic wherever compute is
-the limit.
+The bottom row of the first heatmap uses Han's 2-of-3 runs on one 8-vCPU machine per operator, about 3.5× our
+per-leaf compute.
+
+**On dedicated hardware with good links, a 3-year key takes under an hour:**
+- ~31 min at 1 Gbps and 3–15 ms RTT, where upload is the floor;
+- ~1 h at 35 ms.
+
+With more RAM, more batches in flight would bring the 35 ms case toward the upload floor. 150 such keys take ~6 days
+at 1 Gbps, against ~32 days at 100 Mbps.
 
 ## Caveats
 
