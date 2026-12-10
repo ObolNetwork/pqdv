@@ -1,7 +1,8 @@
 # A dealerless threshold leanXMSS DKG, measured (early results, December 2026)
 
 We ported han0110/threshold-lean-xmss to the single-layer leanXMSS of the consensus-specs `pq` branch: one tree of height
-32, 64 chains, 1,556 B signatures. Then we measured its DKG. The port isn't published yet. These are early numbers
+32, 64 chains, 1,556 B signatures. Then we measured its DKG. The port is [ObolNetwork/tlxmss](https://github.com/ObolNetwork/tlxmss), an experimental
+open-source library. These are early numbers
 from one machine, to calibrate the cost model in [economics](economics.md) and [dv-architecture](dv-architecture.md).
 They aren't a product benchmark.
 

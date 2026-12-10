@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 900" width="720" height="900" font-family="Helvetica, Arial, sans-serif">
+  <defs>
+    <marker id="st-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0,0 L10,5 L0,10 z" fill="#52514e"/>
+    </marker>
+  </defs>
+  <rect width="720" height="900" fill="#ffffff"/>
+  <text x="360" y="54" text-anchor="middle" font-size="30" font-weight="700" fill="#0b0b0b">One attestation, three steps</text>
+  <text x="360" y="88" text-anchor="middle" font-size="20" fill="#52514e">One operator's view in a 3-of-4 distributed validator</text>
+
+  <!-- 1 Prepare -->
+  <rect x="40" y="120" width="640" height="210" rx="14" fill="#ffffff" stroke="#2b2b28" stroke-width="2"/>
+  <rect x="40" y="120" width="12" height="210" rx="4" fill="#2fe4ab"/>
+  <text x="80" y="170" font-size="34" font-weight="700" fill="#0b0b0b">1  Prepare</text>
+  <text x="80" y="204" font-size="22" font-weight="700" fill="#0f8a66">an epoch ahead</text>
+  <text x="80" y="248" font-size="22" fill="#2b2b28">The VC derives each duty's leaf and posts</text>
+  <text x="80" y="278" font-size="22" fill="#2b2b28">its randomness shares. charon holds them</text>
+  <text x="80" y="308" font-size="22" fill="#2b2b28">until the duty's slot.</text>
+
+  <line x1="360" y1="334" x2="360" y2="372" stroke="#52514e" stroke-width="2.5" marker-end="url(#st-arrow)"/>
+
+  <!-- 2 Authorize -->
+  <rect x="40" y="380" width="640" height="210" rx="14" fill="#ffffff" stroke="#2b2b28" stroke-width="2"/>
+  <rect x="40" y="380" width="12" height="210" rx="4" fill="#2fe4ab"/>
+  <text x="80" y="430" font-size="34" font-weight="700" fill="#0b0b0b">2  Authorize</text>
+  <text x="80" y="464" font-size="22" font-weight="700" fill="#0f8a66">consensus decides; ρ forms</text>
+  <text x="80" y="508" font-size="22" fill="#2b2b28">The charon nodes lock the attestation data</text>
+  <text x="80" y="538" font-size="22" fill="#2b2b28">by consensus. Only then do the shares on</text>
+  <text x="80" y="568" font-size="22" fill="#2b2b28">their COMMITs make ρ available.</text>
+
+  <line x1="360" y1="594" x2="360" y2="632" stroke="#52514e" stroke-width="2.5" marker-end="url(#st-arrow)"/>
+
+  <!-- 3 Publish -->
+  <rect x="40" y="640" width="640" height="210" rx="14" fill="#ffffff" stroke="#2b2b28" stroke-width="2"/>
+  <rect x="40" y="640" width="12" height="210" rx="4" fill="#2fe4ab"/>
+  <text x="80" y="690" font-size="34" font-weight="700" fill="#0b0b0b">3  Publish</text>
+  <text x="80" y="724" font-size="22" font-weight="700" fill="#0f8a66">partials combine; standard signature</text>
+  <text x="80" y="768" font-size="22" fill="#2b2b28">The VC checks ρ, records the leaf, then signs</text>
+  <text x="80" y="798" font-size="22" fill="#2b2b28">a partial. charon combines; the beacon node</text>
+  <text x="80" y="828" font-size="22" fill="#2b2b28">verifies a standard leanXMSS signature.</text>
+
+  <text x="360" y="884" text-anchor="middle" font-size="17" fill="#52514e">The VC holds the share and leaf record; charon never holds a share.</text>
+</svg>
