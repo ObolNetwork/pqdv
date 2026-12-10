@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 830" width="1100" height="830" font-family="Helvetica, Arial, sans-serif">
+  <defs>
+    <marker id="nx-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0,0 L10,5 L0,10 z" fill="#52514e"/>
+    </marker>
+  </defs>
+  <rect width="1100" height="830" fill="#ffffff"/>
+  <text x="550" y="48" text-anchor="middle" font-size="32" font-weight="700" fill="#0b0b0b">What changes with post-quantum keys</text>
+  <text x="550" y="82" text-anchor="middle" font-size="21" fill="#52514e">Same operators, same stack. Green marks what is new.</text>
+  <text x="455" y="132" text-anchor="middle" font-size="24" font-weight="700" fill="#0b0b0b">BLS today</text>
+  <text x="865" y="132" text-anchor="middle" font-size="24" font-weight="700" fill="#0b0b0b">leanXMSS next</text>
+  <rect x="30" y="150" width="220" height="130" rx="10" fill="#ffffff" stroke="#52514e" stroke-width="1.5"/>
+  <text x="140" y="223" text-anchor="middle" font-size="22" font-weight="700" fill="#0b0b0b">Key generation</text>
+  <line x1="140" y1="282" x2="140" y2="303" stroke="#52514e" stroke-width="2.5" marker-end="url(#nx-a)"/>
+  <rect x="270" y="150" width="370" height="130" rx="10" fill="#ffffff" stroke="#2b2b28" stroke-width="1.5"/>
+  <text x="290" y="192" font-size="20" font-weight="700" fill="#0b0b0b">Distributed key generation</text>
+  <text x="290" y="224" font-size="19" fill="#2b2b28">seconds, little traffic</text>
+  <text x="290" y="254" font-size="19" fill="#2b2b28">one key share per VC</text>
+  <rect x="660" y="150" width="410" height="130" rx="10" fill="#ecfcf6" stroke="#0f8a66" stroke-width="2.5"/>
+  <text x="680" y="192" font-size="20" font-weight="700" fill="#0f8a66">An MPC per one-time key</text>
+  <text x="680" y="224" font-size="19" fill="#0f8a66">hours, hundreds of GB per operator</text>
+  <text x="680" y="254" font-size="19" fill="#2b2b28">one key share per VC</text>
+  <rect x="30" y="306" width="220" height="130" rx="10" fill="#ffffff" stroke="#52514e" stroke-width="1.5"/>
+  <text x="140" y="379" text-anchor="middle" font-size="22" font-weight="700" fill="#0b0b0b">Each duty</text>
+  <line x1="140" y1="438" x2="140" y2="459" stroke="#52514e" stroke-width="2.5" marker-end="url(#nx-a)"/>
+  <rect x="270" y="306" width="370" height="130" rx="10" fill="#ffffff" stroke="#2b2b28" stroke-width="1.5"/>
+  <text x="290" y="348" font-size="20" font-weight="700" fill="#0b0b0b">Consensus on what to sign</text>
+  <text x="290" y="380" font-size="19" fill="#2b2b28">each VC signs a partial;</text>
+  <text x="290" y="410" font-size="19" fill="#2b2b28">slashing DB checks it</text>
+  <rect x="660" y="306" width="410" height="130" rx="10" fill="#ffffff" stroke="#2b2b28" stroke-width="1.5"/>
+  <text x="680" y="342" font-size="20" font-weight="700" fill="#0b0b0b">Consensus on what to sign</text>
+  <rect x="674" y="354" width="382" height="34" rx="8" fill="#e2f8f0" stroke="#0f8a66" stroke-width="2"/>
+  <text x="688" y="378" font-size="17" font-weight="700" fill="#0f8a66">+ randomness shares on consensus</text>
+  <rect x="674" y="394" width="382" height="34" rx="8" fill="#e2f8f0" stroke="#0f8a66" stroke-width="2"/>
+  <text x="688" y="418" font-size="17" font-weight="700" fill="#0f8a66">+ leaf record, kept before signing</text>
+  <rect x="30" y="462" width="220" height="130" rx="10" fill="#ffffff" stroke="#52514e" stroke-width="1.5"/>
+  <text x="140" y="535" text-anchor="middle" font-size="22" font-weight="700" fill="#0b0b0b">Combine</text>
+  <line x1="140" y1="594" x2="140" y2="615" stroke="#52514e" stroke-width="2.5" marker-end="url(#nx-a)"/>
+  <rect x="270" y="462" width="370" height="130" rx="10" fill="#ffffff" stroke="#2b2b28" stroke-width="1.5"/>
+  <text x="290" y="504" font-size="20" font-weight="700" fill="#0b0b0b">Add partial signatures</text>
+  <text x="290" y="536" font-size="19" fill="#2b2b28">any 3 of 4 partials</text>
+  <rect x="660" y="462" width="410" height="130" rx="10" fill="#ecfcf6" stroke="#0f8a66" stroke-width="2.5"/>
+  <text x="680" y="504" font-size="20" font-weight="700" fill="#0f8a66">Open masked hash-chain values</text>
+  <text x="680" y="536" font-size="19" fill="#2b2b28">any 3 of 4 partials</text>
+  <rect x="30" y="618" width="220" height="130" rx="10" fill="#ffffff" stroke="#52514e" stroke-width="1.5"/>
+  <text x="140" y="691" text-anchor="middle" font-size="22" font-weight="700" fill="#0b0b0b">On chain</text>
+  <rect x="270" y="618" width="370" height="130" rx="10" fill="#ffffff" stroke="#2b2b28" stroke-width="1.5"/>
+  <text x="290" y="660" font-size="20" font-weight="700" fill="#0b0b0b">Standard BLS signature</text>
+  <text x="290" y="692" font-size="19" fill="#2b2b28">the beacon node sees</text>
+  <text x="290" y="722" font-size="19" fill="#2b2b28">one signature</text>
+  <rect x="660" y="618" width="410" height="130" rx="10" fill="#ffffff" stroke="#2b2b28" stroke-width="1.5"/>
+  <text x="680" y="654" font-size="20" font-weight="700" fill="#0b0b0b">Standard leanXMSS signature</text>
+  <rect x="674" y="666" width="382" height="34" rx="8" fill="#e2f8f0" stroke="#0f8a66" stroke-width="2"/>
+  <text x="688" y="690" font-size="18" font-weight="700" fill="#0f8a66">same standard verifier</text>
+  <text x="680" y="730" font-size="19" fill="#2b2b28">the beacon node sees one signature</text>
+  <rect x="300" y="784" width="28" height="22" rx="5" fill="#ecfcf6" stroke="#0f8a66" stroke-width="2"/>
+  <text x="338" y="802" font-size="19" fill="#52514e">new with leanXMSS</text>
+  <rect x="580" y="784" width="28" height="22" rx="5" fill="#ffffff" stroke="#2b2b28" stroke-width="1.5"/>
+  <text x="618" y="802" font-size="19" fill="#52514e">as today</text>
+</svg>
