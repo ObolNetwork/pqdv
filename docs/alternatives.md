@@ -115,3 +115,27 @@ implementation.
   - how they handle leaf state and resharing;
   - whether their threshold scheme generalizes past 2-of-3.
 - **Licensing.** It is a commercial custody product, so the licence matters as much as the cryptography.
+- **Our plan.** We're exploring building on the Strongpoint MPC library for production DVs once it's available. Our own
+  threshold leanXMSS library, tlxmss, is an experimental research implementation that we intend to open source; for
+  production we may adopt Strongpoint MPC or another implementation instead.
+
+## 7. Silence Laboratories: pre-signing under MPC
+
+**What's described.**
+- *[Decentralized signing for hash-based signatures](https://silencelaboratories.com/blog/decentralized-signing-for-hash-based-signatures)*
+  (Silence Laboratories, November 2026), a high-level post by Yashvanth Kondi, co-author of the black-box impossibility
+  result ([ePrint 2026/2194](https://eprint.iacr.org/2026/2194)). Protocol details are promised for a later post.
+- **Scheme:** dealerless (2,3) threshold signing with an honest majority, demonstrated on FXMSS, the stateful component
+  of the SHRINCS proposal. It isn't leanXMSS.
+- **MPC:** generic two-party tools, garbled circuits and OT extension, that evaluate the hash inside the MPC.
+  Signatures are pre-signed under MPC before the message exists; the message then selects which values to reveal.
+- **Cost:** in a local network, "each extra pre-signature adds around 200ms". The post stresses that online signing time
+  alone is misleading, because the preprocessing behind it dominates.
+
+**Why it matters to us.**
+- It's the same shape as PRAWNS: do the heavy MPC up front, and reveal on the message.
+- The threshold-PRF approach we use avoids hashing inside garbled circuits. Our measured 3-of-4 key generation
+  amortises to roughly 9 ms per leaf when batched: a 312k-leaf key in about 46 minutes at 1 Gbps. The figures aren't
+  directly comparable until their protocol details and hardware are published.
+- They name throughput with only two of three signers active as open work. Our 3-of-4 profile is designed to sign
+  with one operator down.
