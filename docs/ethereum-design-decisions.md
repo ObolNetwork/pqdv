@@ -95,13 +95,13 @@ keeps Gasper and swaps BLS for leanXMSS, without leanVM aggregation. A candidate
   instead of one per validator. Open questions for the authors:
   - how merging treats validators with different withdrawal credentials;
   - whether the preregistration window allows for key generation that takes hours.
-- **Signature size.** The proposal assumes about 2.2 KB per signature; the `pq` branch's single-layer leanXMSS
-  signature is 1,556 B. The difference matters for the per-slot and per-block budgets.
 - **DVs help a capped set stay decentralised.** A capped set rewards consolidation. DVs let smaller holders pool stake
   into core-sized validators while the key stays split across independent operators. They keep small operators in the
   core rather than in the orbit, where rewards are lumpier (about 6% yearly variance, by the proposal's estimate), and
   they spread a consolidated core across more operators. DV key generation costs per key, so consolidation also makes
   it cheaper per ETH.
+- **Our preference: a smaller core.** We'd rather see the core hold under half the seats and the orbit over half. A
+  higher maximum effective balance would keep each seat's stake weight up while more of the set takes part.
 
 ## The Extremely Lean Chain (ethresear.ch, July 2026)
 
