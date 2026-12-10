@@ -58,6 +58,10 @@ unstructured ones.
 - **`F_lat` is affected indirectly.** It rests on a new structured assumption (Poly-LWR), and it was the only
   variant with key-preserving resharing. An unstructured-LWE version would avoid the concern at a higher cost.
 - **Operator changes stay as above.** With `F_hash`, a change means a new key, or a resharing protocol of our own.
+- **No group assumptions either.** `F_hash` and leanXMSS use no elliptic-curve or other group assumptions, and no
+  proof in an idealised group model, so the signing path rests on hash security alone. The classical pieces left in a
+  DV are elsewhere: peer identities (secp256k1 ENRs) and the X25519 half of the hybrid transport, whose
+  confidentiality ML-KEM covers.
 
 ## 2. Statefulness and the threshold condition
 
