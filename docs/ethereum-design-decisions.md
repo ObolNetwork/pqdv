@@ -77,24 +77,33 @@ keeps Gasper and swaps BLS for leanXMSS, without leanVM aggregation. A candidate
   core), and 1 in 8 is sampled uniformly from the rest (the orbit). Proposers are still drawn from the whole set.
 - **Consolidation.** The maximum effective balance rises to 8,192 ETH, with consolidation at the fork that skips the
   churn queue.
-- **Preregistration.** Validators register their PQ key before the fork; validators that preregister the same key are
-  merged at the fork.
+- **Preregistration.** Validators register a PQ key before the fork, or are exited at it. A validator can instead
+  register a consolidation entry naming a target by its BLS public key. The target must hold a key registration,
+  compounding withdrawal credentials and the same withdrawal address. It is merged into the target at the fork, with
+  no churn ([spec branch](https://github.com/ethlabs-org/consensus-specs/tree/pq-fast/gloas-min-ring),
+  `merge_consolidation_registrations`).
 - **Timeline.** It targets a devnet within weeks and a testnet in about two months.
 
 **What it means for DVs.**
-- **Selection is compatible.** The core is chosen by stake and the orbit uniformly. Nothing in the proposal ties
-  selection to the signing key, and proposer selection is unchanged.
+- **Selection is compatible.** In the spec branch, the core is ranked by effective balance, with ties broken by a
+  hash of the epoch's orbit seed and the index. The orbit is shuffled by index from the same seed, a `get_seed` with
+  `DOMAIN_ORBIT`. Neither uses the public key. The attesting set is fixed two epochs ahead (`CORE_SIZE` 6,144,
+  `ORBIT_SIZE` 2,048).
 - **Leaf use depends on the tier.**
   - A core validator attests every epoch, so the epoch-indexed attestation region of our `dv-v1` layout fits.
   - An orbit validator attests about once a day or less, at epochs it can't know in advance. An epoch-indexed layout
     would then spend most of a DV's key generation on leaves it never opens. Orbit DVs need attestation leaves taken
-    in order from a counter agreed in consensus, as our rare duties already are. The cost is the clock-based
+    in order from a counter agreed in consensus, as our rare duties already are. The set is fixed two epochs ahead,
+    so those leaves can be planned an epoch ahead like our other planned duties. The cost is the clock-based
     fresh start.
-- **The same-key merge could make DV keys much cheaper.** A cluster could generate one threshold key for all of its
-  validators that share withdrawal credentials, and let them merge at the fork. That is one key generation per cluster
-  instead of one per validator. Open questions for the authors:
-  - how merging treats validators with different withdrawal credentials;
-  - whether the preregistration window allows for key generation that takes hours.
+- **Consolidation entries could make DV keys much cheaper.** A cluster whose validators share a withdrawal address
+  can generate one threshold key for a target validator and register consolidation entries for the rest. That is one
+  key generation per withdrawal address instead of one per validator.
+  - Every validator must be registered or consolidated before the fork, or it is exited.
+  - DV key generation takes hours, so the preregistration window matters.
+- **Reserved leaves.** Leaves below `XMSS_RESERVED_LEAVES` (2^15) are reserved for system-contract messages: leaf 0
+  is the proof of possession, 1 the voluntary exit, 2 the preregistration. `dv-v1`'s regions above 2^24 already
+  comply. Its one-off range should follow these fixed leaves.
 - **DVs help a capped set stay decentralised.** A capped set rewards consolidation. DVs let smaller holders pool stake
   into core-sized validators while the key stays split across independent operators. They keep small operators in the
   core rather than in the orbit, where rewards are lumpier (about 6% yearly variance, by the proposal's estimate), and
