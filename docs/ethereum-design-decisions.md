@@ -69,6 +69,40 @@ It would only help if ρ were fixed by the protocol, but then a Byzantine leader
 the same encoding (≈ 2⁶⁴), so that trade isn't attractive. The real fix stays the same: never use a black-box key
 generation.
 
+## PQ Orbit (Ethereum Magicians, December 2026)
+
+[The fastest path to PQ consensus: pq-orbit](https://ethereum-magicians.org/t/the-fastest-path-to-pqai-consensus-pq-orbit/30718)
+keeps Gasper and swaps BLS for leanXMSS, without leanVM aggregation. A candidate landing zone for the I* architecture.
+- **A capped attester set.** About 8,192 attesters per epoch: 7 seats in 8 go to the top validators by stake (the
+  core), and 1 in 8 is sampled uniformly from the rest (the orbit). Proposers are still drawn from the whole set.
+- **Consolidation.** The maximum effective balance rises to 8,192 ETH, with consolidation at the fork that skips the
+  churn queue.
+- **Preregistration.** Validators register their PQ key before the fork; validators that preregister the same key are
+  merged at the fork.
+- **Timeline.** It targets a devnet within weeks and a testnet in about two months.
+
+**What it means for DVs.**
+- **Selection is compatible.** The core is chosen by stake and the orbit uniformly. Nothing in the proposal ties
+  selection to the signing key, and proposer selection is unchanged.
+- **Leaf use depends on the tier.**
+  - A core validator attests every epoch, so the epoch-indexed attestation region of our `dv-v1` layout fits.
+  - An orbit validator attests about once a day or less, at epochs it can't know in advance. An epoch-indexed layout
+    would then spend most of a DV's key generation on leaves it never opens. Orbit DVs need attestation leaves taken
+    in order from a counter agreed in consensus, as our rare duties already are. The cost is the clock-based
+    fresh start.
+- **The same-key merge could make DV keys much cheaper.** A cluster could generate one threshold key for all of its
+  validators that share withdrawal credentials, and let them merge at the fork. That is one key generation per cluster
+  instead of one per validator. Open questions for the authors:
+  - how merging treats validators with different withdrawal credentials;
+  - whether the preregistration window allows for key generation that takes hours.
+- **Signature size.** The proposal assumes about 2.2 KB per signature; the `pq` branch's single-layer leanXMSS
+  signature is 1,556 B. The difference matters for the per-slot and per-block budgets.
+- **DVs help a capped set stay decentralised.** A capped set rewards consolidation. DVs let smaller holders pool stake
+  into core-sized validators while the key stays split across independent operators. They keep small operators in the
+  core rather than in the orbit, where rewards are lumpier (about 6% yearly variance, by the proposal's estimate), and
+  they spread a consolidated core across more operators. DV key generation costs per key, so consolidation also makes
+  it cheaper per ETH.
+
 ## The Extremely Lean Chain (ethresear.ch, July 2026)
 
 The proposal:
