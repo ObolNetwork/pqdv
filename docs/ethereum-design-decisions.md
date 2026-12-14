@@ -10,9 +10,9 @@ stay viable, and all are attainable. Everything else helps but isn't worth tradi
 | # | Priority | Decision | Why it matters | Current state |
 |---|---|---|---|---|
 | 1 | **Ask** | **Let validators allocate leaves densely,** one per signature made, with an ERC specifying the DV allocation | Every leaf a DV builds is MPC. Dense leaves need ~1.3 trees per key per year under PQ-Gasper; 8 fixed leaves per slot need ~322, ~250× more. A written allocation also lets validator clients hold their own shares in a DV | ✅ Adopted in the `pq` branch (2026-12-05): verifiers no longer check leaves, and the guide's counter is an example |
-| 2 | **Ask** | **Allow pruned keys:** leaves a validator never opens may be arbitrary | A single-layer DV key covers ~3 years of real leaves (~275 GB of MPC per operator at 3-of-4), not 2³² | ✅ The reference library builds pruned keys over a leaf range (py-lean-pq 0.22) |
+| 2 | **Ask** | **Allow pruned keys:** leaves a validator never opens may be arbitrary | A single-layer DV key covers ~3 years of real leaves (~335–400 GB of MPC per operator at 3-of-4), not 2³² | ✅ The reference library builds pruned keys over a leaf range (py-lean-pq 0.22) |
 | 3 | **Ask** | **A path to a new key:** cheap rotation under decoupled consensus | Under PQ-Gasper, an operator change or key expiry means a new validator plus consolidation | EIP-8483 overwrites only before the fork |
-| 4 | Conditional | **Keep two-layer keys** (2¹⁶ × 2¹⁶) if PQ-Gasper is long-lived | Register with ~1 GB of key generation, build trees in the background, and reshare only the top layer on operator changes. Pre-aggregating the top layer gives the network roughly single-layer costs | The `pq` branch adopted a single layer of height 32 (1,556 B signatures) in December 2026 |
+| 4 | Conditional | **Keep two-layer keys** (2¹⁶ × 2¹⁶) if PQ-Gasper is long-lived | Register with ~1 GB of key generation, build trees in the background, and reshare only the top layer on operator changes. Pre-aggregating the top layer gives the network roughly single-layer costs | The `pq` branch adopted a single layer of height 32 in December 2026: 1,556 B signatures, then 1,894 B at 144-bit security |
 | 5 | Helps | **A higher maximum effective balance: 2048 → 2¹⁷–2²⁰ ETH** | Every post-quantum cost is per key: registrations, registry state, 2.4 KB signatures to aggregate, grinding, and for DVs the MPC. Consolidated stake needs 64–512× fewer keys | 2048 ETH |
 | 6 | Helps | **State the bottom-tree rule as an outcome**: a top key never certifies two roots, and the signer records a certification before releasing signatures from the tree | Threshold signers have no seed to derive bottom trees from | EthLib derives every secret from one seed |
 | 7 | Helps | **A threshold profile for PQ keystores** (ERC-8519, EIP-8310) | Shares, public tables and certification records instead of a seed | ERC-8517 (seed derivation) and ERC-8519 (keystore) are Drafts, merged 2026-12-01; ERC-8517 allows a PQ mnemonic separate from the BLS one. pq-devnet-2 derives its keys with ERC-8517 |
@@ -101,9 +101,9 @@ keeps Gasper and swaps BLS for leanXMSS, without leanVM aggregation. A candidate
   key generation per withdrawal address instead of one per validator.
   - Every validator must be registered or consolidated before the fork, or it is exited.
   - DV key generation takes hours, so the preregistration window matters.
-- **Reserved leaves.** Leaves below `XMSS_RESERVED_LEAVES` (2^15) are reserved for system-contract messages: leaf 0
-  is the proof of possession, 1 the voluntary exit, 2 the preregistration. `dv-v1`'s regions above 2^24 already
-  comply. Its one-off range should follow these fixed leaves.
+- **Any leaf verifies.** The spec briefly reserved leaves below 2^15 for system-contract messages, then dropped the
+  reserved range on 11 December. Leaf 0 signs the proof of possession by convention, and exits and preregistrations
+  take any new leaf, so our layouts' one-off range after leaf 0 fits as it is.
 - **DVs help a capped set stay decentralised.** A capped set rewards consolidation. DVs let smaller holders pool stake
   into core-sized validators while the key stays split across independent operators. They keep small operators in the
   core rather than in the orbit, where rewards are lumpier (about 6% yearly variance, by the proposal's estimate), and
