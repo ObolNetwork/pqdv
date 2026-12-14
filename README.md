@@ -35,7 +35,8 @@ in a way that costs DVs far more.
   single-layer keys with slot-indexed leaves expire once their pre-built leaves run out. Without a PQ-signed rotation,
   that forces an exit ([table](#7-what-we-ask-of-ethereum)).
 - **Where Ethereum stands (December 2026).** The consensus-specs `pq` branch has adopted most of what DVs need:
-  1. **single-layer leanXMSS:** one tree of height 32, 64 chains per one-time key, 1,556 B signatures;
+  1. **single-layer leanXMSS:** one tree of height 32, 72 chains per one-time key, 1,894 B signatures (144-bit, leanVM
+     `bindings-v0.23.0`, December 2026; earlier figures here used 64 chains and 1,556 B);
   2. **leaves chosen by the signer:** verifiers no longer check which leaf a message uses, and the validator guide
      gives a simple counter as an example. DVs can allocate densely, one leaf per signature made;
   3. **pruned keys:** the reference library builds a key over a chosen range of leaves, so a DV builds ~3 years of
@@ -305,7 +306,7 @@ The choice is between the network paying on every signature and the signer payin
 |---|---|---|---|
 | two layers, stateless (today) | 2,404 B | ~2× | ~1 GB of DKG to register; trees built in the background |
 | two layers, top layer pre-aggregated | ~1,200 B | ~1× | as above, plus published top-layer certificates and a 0.5–1 GB cache per node |
-| single layer (height 32, now in the spec) | 1,556 B | ~1× (100 Keccak-f per verify, against 186) | the whole key lifetime: ~0.9 TB per DV key for 10 years at today's finality, ~29 TB at 12 s |
+| single layer (height 32, now in the spec) | 1,894 B | ~1× (100 Keccak-f per verify, against 186) | the whole key lifetime: ~0.9 TB per DV key for 10 years at today's finality, ~29 TB at 12 s |
 
 - **Proving fits even at 1.4M validators.** Under PQ-Gasper, with leanVM's benchmark of ~2,000 aggregations per
   second on a 12-core machine, proving a committee takes 0.5–1.4 s against a 2.4 s budget.
@@ -321,7 +322,7 @@ The choice is between the network paying on every signature and the signer payin
 | | ask | status |
 |---|---|---|
 | 1 | **Let validators allocate leaves densely,** one per signature made | ✅ verifiers no longer check leaves, and signers choose them (a counter is the guide's example). Dense leaves need ~1.3 trees' worth of one-time keys per key per year, against ~322 for the old 8 leaves per slot |
-| 2 | **Allow pruned keys:** leaves a validator never opens may be arbitrary | ✅ the reference library builds pruned keys. A 3-year 3-of-4 DV key is ~275 GB of MPC per operator, not 2³² leaves |
+| 2 | **Allow pruned keys:** leaves a validator never opens may be arbitrary | ✅ the reference library builds pruned keys. A 3-year 3-of-4 DV key is ~335 GB of MPC per operator (262,144 leaves; ~400 GB for the 312k-leaf `gasper-v0` layout), not 2³² leaves |
 | 3 | **A path to a new key:** cheap rotation under decoupled consensus | open. Under PQ-Gasper, an operator change or key expiry means a new validator plus consolidation (~$300–450 per key in forgone rewards, [`docs/economics.md`](docs/economics.md)) |
 | 4 | **Leaf-protection rules that fit threshold signers** | open. #5964 makes the rules normative, and #5951 bounds the counter by the key's leaves. Both should allow leaves agreed by a cluster's consensus, and a pruned key's own range |
 | 5 | **An ERC for the DV leaf allocation** | ours to write. It lets validator clients hold their own shares in a DV |

@@ -1,5 +1,9 @@
 # A dealerless threshold leanXMSS DKG, measured (early results, December 2026)
 
+*Update, 14 December 2026: leanXMSS moved to 144-bit security (18-byte hashes, 72 chains, 1,894 B signatures). The
+measurements below are at the earlier parameters. Re-measured at 3-of-4, a leaf now costs 1,280,614 B of traffic per
+operator against 1,110,804 B, 1.15× more, so scale the traffic and time figures here by about 1.15.*
+
 We ported han0110/threshold-lean-xmss to the single-layer leanXMSS of the consensus-specs `pq` branch: one tree of height
 32, 64 chains, 1,556 B signatures. Then we measured its DKG. The port is [ObolNetwork/tlxmss](https://github.com/ObolNetwork/tlxmss), an experimental
 open-source library. These are early numbers
