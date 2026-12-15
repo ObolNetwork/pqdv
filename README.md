@@ -365,6 +365,8 @@ architecture is in [`docs/dv-architecture.md`](docs/dv-architecture.md):
 - charon gets an ML-DSA node identity;
 - M0–M6 milestones lead to a devnet cluster.
 
+How a VC and its remote signer hold a share, call by call: [`docs/signer-api.md`](docs/signer-api.md).
+
 ## 9. Open questions
 
 - **The switch fork's duty cadence and leaf map:** once per epoch or every slot, dense or fixed. Together they set the
@@ -393,6 +395,7 @@ architecture is in [`docs/dv-architecture.md`](docs/dv-architecture.md):
 | [`docs/pq-fork.md`](docs/pq-fork.md) | EIP-8483 and the consensus-specs `pq` emergency fork read for DVs: leaf allocation, VRF tree, withdrawal-address registration |
 | [`docs/economics.md`](docs/economics.md) | whether PQ DVs stay economic: hosting and egress against operator revenue (delegated) and the 10% rule (own stake), at $1,700/ETH |
 | [`docs/dv-architecture.md`](docs/dv-architecture.md) | how charon runs a PQ DV: VC middleware, where shares live, who proves, PQ transport and node identity, devnet milestones |
+| [`docs/signer-api.md`](docs/signer-api.md) | for VC and remote-signer teams: who calls whom, typed solo and threshold signer calls, commitments by proof, keystores and import, remote-signer config per client |
 | [`docs/two-layer-keys.md`](docs/two-layer-keys.md) | the two-layer design: options, sizes, security rules, DV design, prior art |
 | [`docs/prawns.md`](docs/prawns.md) | PRAWNS construction, threshold condition, randomness, why key generation needs MPC |
 | [`docs/dkg-bench.md`](docs/dkg-bench.md) | measured: a dealerless 2-of-3 DKG on single-layer leanXMSS, its scaling, latency and 3-year projections, with data in [`data/dkg-bench`](data/dkg-bench) |

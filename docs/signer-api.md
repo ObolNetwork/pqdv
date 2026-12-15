@@ -1,0 +1,359 @@
+# Signer interfaces for DV middlewares
+
+How a validator client (VC) and a remote signer could hold a share of a post-quantum distributed validator, with a DV
+middleware such as charon in front of them. Written 2026-12-15 for VC and remote-signer teams. It is a proposal: the
+parts that run today are listed in [§8](#8-status-and-open-questions).
+
+Sizes are those of leanXMSS at leanVM `bindings-v0.24.0-beta.1`, the consensus-specs `pq-orbit` parameters: a 40 B
+public key and message, 20 B hash values and a 2,264 B signature. Other docs in this repo still quote the earlier
+144-bit set (1,894 B signatures). The formats are v0 and change freely until something runs on a public devnet.
+
+This doc replaces one idea from [`dv-architecture.md`](dv-architecture.md), where the VC signs with a local key of its
+own as an authorization. Here the VC (or its signer) holds a real threshold share and signs a partial. The rest of the
+architecture carries over.
+
+## TL;DR
+
+- **Three roles.** charon agrees duty data and combines public data. The VC sits in the middle and talks to both
+  charon and its signer. The signer owns the share, the leaf record and slashing protection.
+- **BLS stays as it is.** The VC keeps using the remote-signing API's typed eth2 sign call
+  (`POST /api/v1/eth2/sign/{identifier}`), as with Web3Signer today.
+- **A solo PQ key needs one typed sign call.** The signer picks the leaf, records it and returns a signature.
+- **A threshold PQ share needs four operations:** discover, reserve (round 1, batched once an epoch), sign (round 2,
+  every local quorum block at once) and admin.
+- **Always typed objects, never raw roots.** The signer recomputes the signing root itself. No call takes a leaf it
+  hasn't checked, a randomizer, a codeword or a caller-chosen context.
+- **The VC never needs the public cache.** charon returns each leaf's commitment with an SSZ proof against the cache
+  root that every node signed in the cluster lock. The signer checks the proof.
+- **Keystores:** EIP-2335 for BLS, plus the threshold keystore ERC for PQ shares. The keystore names the cache by
+  digest and root. It never contains it.
+- **charon can write each VC's remote-signer config from the lock,** which smooths over five different ways of
+  configuring a remote signer.
+
+---
+
+## 1. Who calls whom
+
+```mermaid
+flowchart LR
+    BN["Beacon node"]
+    subgraph op["One operator"]
+        C["charon<br/>(DV middleware)"]
+        VC["Validator client"]
+        S["Signer<br/>(embedded, remote or TEE)"]
+    end
+    P["Other operators' charon nodes"]
+
+    VC -- "beacon API, selections POST,<br/>partial submits" --> C
+    C -- "duty data +<br/>Eth-DV-Selections header" --> VC
+    VC -- "typed sign / reserve / sign" --> S
+    S -- "signature, round-1 shares,<br/>round-2 blocks" --> VC
+    C <-->|"QBFT, round-1 shares on COMMIT,<br/>partials"| P
+    C -- "combined signature" --> BN
+```
+
+The VC is in the middle. charon never calls the signer, and the signer never calls charon. That keeps the signer's
+trust boundary small: it sees only what its own VC forwards, and it checks all of it.
+
+| | charon | VC | Signer |
+|---|---|---|---|
+| Holds | the cluster lock, the public cache, round-1 shares in memory while a duty is in flight | nothing secret if it uses a remote signer | the share, the VRF seed, the leaf record, slashing protection (EIP-3076) |
+| Decides | duty data (QBFT), leaf allocation, which quorums to use | when to call, what to forward | whether to sign |
+| Checks | partials, the combined signature | the duty-data root against the header | root, domain, slot, target, leaf, commitment proof, record, slashing history |
+| Talks to | its VC, its peers, the beacon node | charon and the signer | its VC only |
+
+**What the VC sees from charon.** The normal beacon API, plus three additions:
+- `POST /eth/v1/validator/distributed_validator_selections`: the VC posts round-1 shares for next epoch's duties.
+  The reply carries each leaf's commitment and its proof.
+- An `Eth-DV-Selections` response header on duty data such as `attestation_data`: the signing root of the body, and
+  per validator its leaf, ρ (the combined randomness) and the quorums to sign for.
+- Partials go in the normal `signature` field of the usual submit endpoints, with a marker so charon routes them.
+
+**One operator, one fault.** An operator's charon, VC and signer count as one unit. The signer trusts its own charon
+for the decided duty data, but nothing else: it checks ρ against a proven commitment, refuses a second root at a used
+leaf and recomputes the attestation leaf. A faulty charon can make its own operator miss duties. It can't make the
+cluster sign two messages at one leaf, because the other operators' records and QBFT stop that.
+
+## 2. BLS today
+
+Nothing changes. A VC that uses a remote signer sends Web3Signer's typed requests: `type`, `fork_info` and the full
+object (`ATTESTATION`, `BLOCK_V2`, `PAYLOAD_ATTESTATION_MESSAGE`, `PROPOSER_PREFERENCES`, …). The signer computes the
+signing root, runs slashing protection and returns a signature. charon combines the BLS partials as it does now. The
+PQ calls below are new routes beside these, so a signer can serve BLS and PQ keys of the same validator through a fork.
+
+## 3. PQ solo keys: one typed sign call
+
+A solo leanXMSS key is generated from a seed, so the signer can regenerate any leaf. One call is enough:
+
+- The request has the same shape as today's typed request: `type`, `fork_info`, the object. It carries **no leaf**.
+- The signer checks the network, domain, slot and slashing history, picks the next free leaf from its record, writes
+  (leaf, root) durably, and only then signs.
+- The response is the 2,264 B signature. Its first 4 bytes are the leaf index, so the VC learns which leaf was used.
+
+The VC never keeps its own leaf record. A clock floor after a restore, as in [§5.4](#54-restart-levels), only works if
+the solo layout derives leaves from the slot or epoch; a plain counter needs its record imported instead.
+
+## 4. PQ threshold shares: discover, reserve, sign, admin
+
+A threshold signature takes two rounds ([`prawns.md`](prawns.md)). Round 1 shares the randomness for a leaf. It
+doesn't depend on the message, so it is made an epoch ahead. Round 2 opens the chain positions the message selects,
+once the cluster has agreed the message. So the signer has two signing calls, not one.
+
+| Operation | Solo key | Threshold share |
+|---|---|---|
+| **Discover** | scheme, parameter set, profile version, enabled duties, batch limits | the same, plus t, n, operator index, layout, leaf ranges, cache root, record state per class |
+| **Reserve** (round 1) | — | a batch of duty identities. The signer derives the leaf and round-1 contexts itself, binds each leaf durably, returns the shares |
+| **Sign** (round 2) | one typed sign call | the typed object, ρ, the commitment proof and the quorum list. The signer checks everything and returns every local quorum block at once |
+| **Admin** | import, list, delete, record export | the same, with the leaf record moving together with the key |
+
+### 4.1 One attestation, start to finish
+
+3-of-4, this VC is operator 1. The VC reserves at slot 20 of epoch E for every duty of epoch E+1, and signs in the
+duty slot s.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant S as Signer
+    participant VC as Validator client
+    participant C as charon
+    participant P as Peer charon nodes
+
+    Note over VC,C: Epoch E, slot 20
+    VC->>C: GET/POST duties for epoch E+1
+    C-->>VC: duties, each with its leaf (dv_leaf)
+    VC->>S: reserve [validator, duty, slot, leaf] x N
+    Note over S: check leaf, bind leaf to duty (fsync)
+    S-->>VC: round-1 shares per QBFT round 0..K and quorum
+    VC->>C: POST distributed_validator_selections
+    C-->>VC: per entry: commitment + SSZ proof
+
+    Note over VC,P: Epoch E+1, slot s
+    C->>P: QBFT, each round-r COMMIT carries round-r shares
+    P->>C: COMMITs with their shares
+    Note over C: decide, form rho, check rho against the commitment
+    VC->>C: GET attestation_data
+    C-->>VC: body + Eth-DV-Selections (root, leaf, rho, quorums)
+    VC->>S: sign: type, fork_info, attestation_data, leaf, rho, proof, quorums
+    Note over S: recompute root, slashing check, verify proof,<br/>check rho, record (leaf, root) (fsync)
+    S-->>VC: round-2 blocks for every listed quorum
+    VC->>C: POST pool/attestations (partial in signature)
+    C->>P: exchange partials
+    Note over C: combine the first complete quorum, verify, broadcast
+```
+
+### 4.2 Discover
+
+`GET` on the signer, scoped to the caller's keys. Per key: `scheme` (`leanxmss` or `leanxmss-threshold-prawns-v0`),
+`parameter_set`, the profile version, enabled duties, t, n, index, layout, leaf ranges, `cache.hash_tree_root`, batch
+limits, and each leaf class's state: active, disabled (awaiting its restart fence) or exhausted. A VC uses it at start
+to refuse a profile it doesn't speak, and to size its reserve batches.
+
+### 4.3 Reserve (round 1, batched)
+
+- **Input:** many entries, possibly for many keys. Each names the key, validator index, duty type, slot and the leaf
+  charon announced. **No context and no quorum list:** the signer derives the round-1 context from the duty, slot,
+  QBFT round and group key, and uses every quorum that contains its index.
+- **Checks:** the leaf is in the key's ranges and free in its class record. An attestation leaf must equal the layout
+  formula, `2^24 + (target_epoch − anchor_epoch)`. The duty is at most one epoch ahead of the signer's clock and above
+  its restart fence ([§5.4](#54-restart-levels)).
+- **Durable step:** bind leaf → (duty, slot), fsync, then compute.
+- **Output per entry:** the leaf (so the VC can post `leaf_index` to charon), the shares by QBFT round and quorum, or
+  a refusal with a code. An exact repeat returns the same bytes. A leaf already bound to another duty is refused.
+- **Size:** at 3-of-4 with K = 3, 20 B × 4 rounds × 3 quorums = 240 B of shares per attestation.
+
+Round 1 needs no commitment. A signer can answer reserve before it has seen any proof.
+
+### 4.4 Sign (round 2, all local quorum blocks at once)
+
+- **Input:** `type`, `fork_info`, the full object as served by charon, the validator index, the leaf, ρ, the commitment
+  proof from the selections reply, and the quorum list from the header in charon's order. An optional `signingRoot`
+  is a check only, as in the remote-signing API today.
+- **Checks, in order:**
+  1. the leaf equals the one bound at reserve;
+  2. the signing root, recomputed by the signer from the object, passes slashing protection; the slot and target
+     match the duty;
+  3. the proof verifies against the cache root pinned at import; the commitment then stays fixed for that leaf;
+  4. ρ matches the commitment;
+  5. the leaf is free, or already used for this same root (a retry);
+  6. every quorum has t members including this operator.
+- **Durable step:** record (leaf, root, randomizer search result), fsync the file and the directory, then compute.
+- **Output:** the leaf, the recomputed root and **one block per listed quorum**, all in one response. The VC packs as
+  many as fit in its first partial and sends the rest straight after in supplementary partials. Asking for every
+  block at once means a missing quorum never needs a second signer call.
+- **Idempotent** per (leaf, root). A second root at a used leaf is refused, always.
+
+### 4.5 Typed objects only, never raw roots
+
+No call on any listener takes a bare signing root, a leaf the signer hasn't checked, a randomizer, a codeword or a
+round-1 context chosen by the caller. The reasons:
+- A one-time key that signs two messages at one leaf can be forged. The signer must know *what* it signs to keep its
+  record honest.
+- The opened chain positions depend on the randomizer. If a caller could pick it, it could ask for one message at one
+  leaf twice and get two openings: also a forgery.
+- A typed object lets the signer check network, domain, slot, target and slashing history itself, as Web3Signer does
+  for BLS.
+
+### 4.6 Commitments by proof, not by cache
+
+Each leaf of a threshold key has a 20 B commitment to its randomness, stored in the public cache with the masked
+chain values. A signer must check ρ against it before round 2. A full cache is about 81 MB for an eight-week devnet key
+and 1.5 GB for three years, which no VC should have to carry.
+
+- At the key ceremony, every operator validates the full cache, computes its SHA-256 and its SSZ `hash_tree_root`,
+  and signs both in the cluster lock.
+- In the selections POST reply, charon returns each leaf's commitment with an SSZ proof against that root:
+  532 B for an eight-week key, 660 B for three years.
+- The VC passes the proof to the signer with the sign call. The signer checks it against the root it pinned from the
+  signed lock at import, then keeps the commitment fixed for that leaf.
+- An unsolicited proof grants nothing: it advances no floor and consumes no leaf. A missing proof only delays round
+  2. The VC may re-post that duty's round-0 entry alone to fetch it again, a bounded number of times.
+- Proofs never travel in headers.
+- There is no mode where the signer trusts charon's commitment unchecked. Trusting charon's decided data doesn't give
+  it authority to choose which chain positions a share opens.
+- A signer that can hold the whole cache, such as a TEE signer, may instead verify the full cache once at import and
+  seal all the commitments (about 6.2 MB for three years).
+
+The proof shows that a commitment belongs to the signed cache. It doesn't show the cache is right: that is the
+ceremony's job, done by every operator.
+
+### 4.7 One-offs: canonical and stateless (proposed)
+
+Some messages are signed once, outside the duty path, at reserved leaves: the proof of possession at leaf 0, a
+pre-signed exit and preregistration. The proposal: each reserved leaf signs exactly one **canonical** message, so
+signing it again is idempotent and no one-off ledger is needed.
+- A pre-signed exit: only the canonical exit for the signer's own validator, with a fixed domain and epoch.
+- The proof of possession: only the canonical message for (chain, BLS key, XMSS key), at leaf 0.
+- Anything else needs an explicit developer override. No normal path offers it, and the credentials a VC uses for
+  duties never reach these leaves.
+
+Anything that allows two messages at one reserved leaf, such as a caller-chosen exit epoch, breaks this and needs a
+leaf per message or a ledger.
+
+## 5. Leaf records and restarts
+
+### 5.1 What the signer keeps
+
+One record per leaf class (attestations, and later proposer, PTC and preferences classes), of constant size: a base,
+a window of 64 leaves above it with the root signed at each, and the last (leaf, root). A used leaf in the window can
+be re-opened for its own root, for a retry or a further quorum. Nothing below the base, and no used leaf for another
+root, is ever opened. Pending bindings from reserve sit beside it.
+
+The keystore, its leaf record and its EIP-3076 history are **one unit**: they move, import and export together.
+
+### 5.2 One live copy
+
+At most one signer instance per share is ever live. Before restoring a share on a new machine, the operator marks a
+restore and makes sure the old instance is down. Two copies of a deterministic share send identical bytes, so nobody
+downstream can detect a clone.
+
+### 5.3 What charon keeps
+
+Nothing durable about leaves. charon holds round-1 shares in memory only, releases a round-r share only inside its
+QBFT COMMIT of round r, and the round-0 fallback share only with a decision certificate.
+
+### 5.4 Restart levels
+
+None needs chain finality or a chain scan.
+
+| Level | When | Attestation leaves | Other classes |
+|---|---|---|---|
+| **0** | record intact, no restore marked, storage rollback can be ruled out | resume from the record at once | disabled until the cluster has a certified allocation history |
+| **1** | restore marked, or a signer that can't rule out rollback of its own storage | boot fence | disabled |
+| **2** | record lost, nothing else known | boot fence | disabled |
+
+**Boot fence.** With the trusted clock's upper bound at boot in epoch C, the first attestation target the signer
+allows is C + 3. The previous run could release nothing more than one epoch ahead of its own clock, so nothing at or
+above the fence was ever opened. Cost: about three epochs of attestations per fenced start. Level 0 exists so routine
+restarts and rolling updates cost nothing. A TEE signer on host disk can't rule out rollback, so it is fenced on every
+start.
+
+## 6. Keystores and import
+
+| Keystore | Scheme | Import |
+|---|---|---|
+| EIP-2335 | BLS | as today, with optional EIP-3076 history |
+| ERC-8519 | `leanxmss` (solo) | decrypt, regenerate the public key from the seed and compare; import the leaf record, or start fenced |
+| Threshold keystore ERC ([ObolNetwork/ERCs#1](https://github.com/ObolNetwork/ERCs/pull/1)) | `leanxmss-threshold-prawns-v0` | the ERC's loading checks, then pin to the signed lock (below) |
+
+The threshold keystore is an ERC-8519 keystore (version 5) with a new `scheme`, an encrypted share, and clear fields:
+`threshold`, `operators`, `index`, `leaves`, `layout`, `vrf` and `cache`. A tool that only knows ERC-8519 refuses it,
+which is the safe failure.
+
+**The cache is referenced, never inlined.** The keystore's `cache` object holds `sha256`, `size` and the proposed
+`hash_tree_root`. The cache file itself is public, identical at every operator, and only charon (the combiner) needs
+it. **A VC or remote signer doesn't need the cache:** it opens the keystore without it and checks each commitment by
+proof. That needs a signer-only loading path in the ERC, beside today's full check (open, see §8).
+
+**Pin to the signed lock.** At import the signer:
+- takes the expected cluster identity (the lock hash) and origin (DKG by default) from the operator, not from the
+  files;
+- verifies every operator's signature over the lock, and refuses a lock not signed by every node unless the operator
+  explicitly chose dealer mode;
+- refuses keystore fields that differ from the lock: group key, t, n, operator index, layout, ranges, VRF root and
+  interval, and the cache root.
+
+## 7. What charon can generate for VCs
+
+Every VC configures a remote signer differently. charon already writes each client's proposer settings and flags with
+`charon alpha validator config <client>`, for VCs that load keystores. A remote-signer mode (proposed) would take the
+validators from the lock (this node's share keys) and write, per client:
+- Lighthouse: `type: web3signer` entries in `validator_definitions.yml`, with the proposer settings;
+- Teku: the `--validators-external-signer-*` flags and its proposer config;
+- Prysm and Nimbus: their web3signer flags (and Prysm's key file);
+- Lodestar: its external signer URL and public key list.
+
+Then one command covers every client, for keystores and for remote signers alike. For PQ, the same command would also
+emit the signer's import request, carrying the keystore and the expected lock hash.
+
+**How each client configures a remote signer today**, from each client's docs:
+
+| Client | Configuration | Key list | Signer TLS |
+|---|---|---|---|
+| [Lighthouse](https://lighthouse-book.sigmaprime.io/advanced_web3signer.html) | `validator_definitions.yml`: `type: web3signer`, `url`, `root_certificate_path`, `client_identity_path`, `client_identity_password`, `request_timeout_ms` | one entry per `voting_public_key` | CA file; client certificate (PKCS#12) |
+| [Teku](https://docs.teku.consensys.io/how-to/use-external-signer/use-web3signer) | `--validators-external-signer-url`, `-public-keys`, `-keystore`, `-truststore`, `-timeout`, and password files | a list, a URL, or `external-signer` to ask the signer | truststore; client keystore |
+| [Prysm](https://prysm.offchainlabs.com/docs/wallet/web3signer) | `--validators-external-signer-url`, `--validators-external-signer-public-keys`, `--validators-external-signer-key-file` | a list, a URL and/or a key file | no client certificate documented |
+| [Nimbus](https://nimbus.guide/web3signer.html) | `--web3-signer-url` (repeatable), `--web3-signer-update-interval`, or remote keystore files | fetched from the signer's `publicKeys`, or one file per key | no CA or client certificate option documented |
+| [Lodestar](https://chainsafe.github.io/lodestar/run/validator-management/external-signer/) | `--externalSigner.url` (`.urls` in the CLI reference), `--externalSigner.pubkeys` or `--externalSigner.fetch` | a list, or fetched from the signer | no client certificate documented |
+
+Only Lighthouse and Teku document a client certificate for the signer connection. We found no client-certificate
+option in the Prysm, Nimbus or Lodestar docs, which matters for a signer that holds a share.
+
+## 8. Status and open questions
+
+**Implemented** (experimental, no audit):
+- [tlxmss](https://github.com/ObolNetwork/tlxmss) (branch `leanvm-0.24`): the threshold keystore and cache, the
+  cache's SSZ root, commitment proofs, a **signer-only open** that takes commitments by proof (`Signer::open_proved`,
+  `tlxmss_signer_open_proved` in the C ABI), the leaf record per class, and the round-1 and round-2 steps.
+- charon (branch [`oisin/pqdv`](https://github.com/ObolNetwork/charon/tree/oisin/pqdv)): the key ceremony with the
+  cache root in the lock, the selections endpoint with commitment proofs in its results, the `Eth-DV-Selections`
+  header for attestations, partials through the submit endpoint, combining from public data only, and restart
+  fences. Attestations only, in an in-process cluster test; not yet wired to a real VC.
+- `charon alpha validator config` for keystore VCs (charon main).
+
+**Proposed** (not built):
+- The signer HTTP API above: discover, reserve, sign, admin. Draft upstream text for the remote-signing and keymanager
+  APIs is being prepared.
+- The `dv_*` leaf fields on charon's duties responses.
+- Keymanager import of threshold keystores, listing by scheme, and delete with leaf-record export as an EIP-3076
+  extension.
+- The ERC's signer-only loading path and its `cache.hash_tree_root` field.
+- Canonical one-offs; the remote-signer mode of `charon alpha validator config`.
+- An `Eth-DV-Scheme` header, so a second two-phase threshold scheme can plug in.
+
+**Open questions for client teams:**
+1. New routes for PQ (for example `/api/v2/eth2/...`), or new `type` values on today's sign route?
+2. Should reserve and sign be batched over many keys in one call, or one call per key?
+3. Error codes in a response body: today's remote-signing API returns bare status codes.
+4. Who supplies the expected lock hash and origin at import: the request, or the signer's own config?
+5. The leaf-record interchange format: one record per class, window and restore mark.
+6. Should a signer check decision evidence (the cluster's signed COMMITs) before round 2? That would stop even a
+   faulty local charon from making it burn a leaf. Not specified yet.
+7. A header or a typed DV route for selections on busy nodes, where 4 KiB holds about 31 validators per slot.
+
+**Further reading:**
+- [Distributed validator middlewares and post-quantum signatures](https://ethresear.ch/t/26391) on ethresear.ch;
+- the threshold keystore ERC draft, [ObolNetwork/ERCs#1](https://github.com/ObolNetwork/ERCs/pull/1);
+- [`prawns.md`](prawns.md) for the signing scheme and [`dv-architecture.md`](dv-architecture.md) for charon's
+  architecture;
+- [DVTEE](https://github.com/ObolNetwork/dvtee), one TEE signer behind a Web3Signer-style API.
