@@ -40,7 +40,7 @@ flowchart LR
 | Leaf records | ~14 KB (2,754 B per partition) | signer | disk, synced before each disclosure; moved between signers as EIP-8559 files |
 | One-off ρ, made at key generation (proposed) | 320 B (20 B for each of 16 one-off leaves) | every operator | with the cluster files |
 | Commitments a signer has asked for | 20 B each, plus a 660 B proof to check | signer | memory |
-| Public cache rows | 4,800 B per leaf (~1.5 GB) | charon | **disk**, read per signature |
+| Public cache rows | 4,820 B per leaf (~1.5 GB) | charon | **disk**, read per signature |
 | Merkle levels of the key's tree | ~12.5 MB (about 2 × 20 B per leaf) | charon | memory today |
 | Commitments from the verified scan | ~6.2 MB (20 B per leaf) | charon | memory |
 | SSZ tree for serving commitment proofs | ~10 MB (32 B per leaf) | charon | memory today |

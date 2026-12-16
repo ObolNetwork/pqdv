@@ -1,5 +1,10 @@
 # Is a post-quantum DV economic?
 
+> **Dated analysis (early December 2026).** The rows compare two-layer keys and fixed per-slot leaves at the earlier
+> 64-chain parameters. The spec has since chosen single-layer keys with signer-chosen leaves and pruned keys, the
+> "single layer, leaves per duty" shape. At 160-bit, DKG traffic is 1.42 MB per leaf per operator at 3-of-4 (about
+> 1.28× the figures here). See [`pq-fork.md`](pq-fork.md).
+
 [README §7](../README.md#ethereums-choices-set-the-cost-of-dvt-key-generation) shows which Ethereum choices keep
 DKG-based DVs technically viable. This page asks whether they stay **economic**: does the extra bandwidth and hosting
 eat the margin, for an operator running delegated stake and for someone running their own stake?
@@ -45,7 +50,7 @@ each range's upper end, so read the egress part of each range near its top.
 | 3 | single layer, leaves per duty, re-keyed quarterly, finality every 6.4 min | as row 1 | as row 1, plus a one-off 1.9–3.8 TB to build the first quarter | as row 1 | as row 1 | ⚠️ as row 1, plus a key change per key per quarter |
 | 4 | single layer, leaves per duty, re-keyed quarterly, finality every 12 s | as row 2 | as row 2, plus a one-off 60–120 TB (~$5,000–10,000 of cloud egress) | as row 2, plus $600–1,200 one-off | as row 2 | ⚠️ needs gigabit links to onboard 150 keys in under two weeks |
 | 5 | two layers, six fixed leaves per epoch, finality every 6.4 min | 11–23 Mbps | $12,500–16,500 (19–51%) | $2,300–2,700 (3–8%) | $1,800 (3–6%) | ✅ on VPS; ❌ on cloud |
-| 6 | two layers, **8 fixed leaves per slot** (`pq` branch today) | **490–980 Mbps** | $152,000–248,000 (**232–761%**) | $21,000–40,000 (32–124%) | $3,700–5,800 (6–18%), but it fills a 1 Gbps port | ❌ loss-making on cloud and metered VPS; ~75–150 keys per gigabit at best |
+| 6 | two layers, **8 fixed leaves per slot** (`pq` branch until December 2026) | **490–980 Mbps** | $152,000–248,000 (**232–761%**) | $21,000–40,000 (32–124%) | $3,700–5,800 (6–18%), but it fills a 1 Gbps port | ❌ loss-making on cloud and metered VPS; ~75–150 keys per gigabit at best |
 | 7 | single layer, leaves fixed per slot | ~row 6, all built up front | — | — | — | ❌ the key expires once its pre-built leaves run out; staying live needs a PQ-signed rotation and a constant keygen treadmill |
 
 **What this shows:**

@@ -1,5 +1,9 @@
 # leanSig and leanXMSS: what a threshold scheme has to produce
 
+> **Dated snapshot (October 2026).** The two-layer leanXMSS of EIP-8450 described here was superseded: EIP-8483
+> registers a **single-layer** key (height 32, 160-bit, 80 chains, 40 B keys, 2,264 B signatures at leanVM
+> `bindings-v0.24.0-beta.1`). See [`pq-fork.md`](pq-fork.md).
+
 Snapshot from the leanEthereum repositories (leanSig, leanSpec, leanVM, pm) and `ethereum/cryptography-specs`,
 October 2026. Paths are relative to each repository.
 

@@ -18,15 +18,27 @@ A snapshot of two live designs, both moving weekly. First written 2026-11-24 aga
 
 Numbers come from `tools/cost_model.py --pq`.
 
-**Update, 2026-12-07.** The `pq` branch has since moved on from what this page analyses:
-- **Single-layer leanXMSS:** height 32, 80 chains, 2,264 B signatures (160-bit since 15 December; 72 chains and 1,894 B at 144-bit before that; 64 chains and 1,556 B
-  before).
-- **Signer-chosen leaves:** verifiers no longer check leaves, and the 8-leaves-per-slot map is now only a guide
-  example, replaced by a counter. That resolves Issue 1.
-- **Pruned keys** in the reference library.
-- **EIP-8483 moved to Heze,** and the PTC shrank to 128 members.
+**Update, 2026-12-16.** Both designs have moved on from what most of this page analyses. Current as of December 2026:
+- **Registration:** EIP-8483, in Heze, sent from the withdrawal address. `pq_data` is 80 B: a 40 B XMSS key and a
+  40 B VRF root, with a leanXMSS proof of possession at any leaf (by convention leaf 0). Consolidation sources need no
+  proof of possession (consensus-specs #5987). EIP-8483 replaced EIP-8450. Validators that don't register are exited at
+  the PQ fork.
+- **Keys:** single-layer leanXMSS of height 32, pruned to the leaves a key will use. 160-bit (leanVM
+  `bindings-v0.24.0-beta.1`): 80 chains, 40 B keys, 2,264 B signatures. Earlier: 72 chains and 1,894 B at 144-bit,
+  and 64 chains and 1,556 B before that.
+- **Signer-chosen leaves:** any leaf verifies, and the 8-leaves-per-slot map is gone; the validator guide's example is
+  a counter. That resolves Issue 1.
+- **Two fork drafts:** `pq-orbit` (eda0e51e and later: `CORE_SIZE` 7,168, `ORBIT_SIZE` 1,024, the
+  orb-devnet-0 target), where deposits carry no signature and an EIP-8205 preregistration binds (XMSS key, withdrawal
+  credentials, VRF root); and `pq`, which keeps Gasper (pq-devnet-5). The VRF tree in `pq-orbit` has depth 32.
+- **DV costs, measured at 3-of-4 and 160-bit:** 1.42 MB of DKG traffic per leaf per operator. A 3-year `gasper-v0`
+  key (312,336 leaves) is ~440 GB; an 8-week devnet `orbit-v0` key (16,712 leaves) ~24 GB. The public cache is
+  4,820 B per leaf (~1.5 GB per 3-year key), held by charon.
+- **Our layouts** reserve fixed one-off leaves: 0 for the proof of possession, 1 for the preregistration, 2 for the
+  exit ([`signer-api.md`](signer-api.md)).
 
-Issue 1 below is kept for the record. The current DV costs are in [`economics.md`](economics.md).
+The sections below are kept for the record. Where they mention a "top layer", 64-byte registrations or 2,404 B
+signatures, they describe the earlier two-layer design.
 
 ## TL;DR
 
@@ -61,12 +73,12 @@ Issue 1 below is kept for the record. The current DV costs are in [`economics.md
 | | `pq` branch |
 |---|---|
 | Consensus | Gasper (`pq-dc`: decoupled consensus, with a 1,024-member head-vote committee per slot) |
-| Signature | leanXMSS, 2,404 B; blocks carry one STARK `proof` over their attestations' signatures |
+| Signature | leanXMSS, 2,404 B when written (now 2,264 B, single layer); blocks carry one STARK `proof` over their attestations' signatures |
 | Leaf map | reserved leaves `[0, 2^15)` for exits, preregistrations and other one-offs; attestations at `2^15 + target_epoch`; builder bids in their own range; everything else at `2^15 + 2^29 + 2^30 + 8 × slot + offset` |
 | Offsets per slot | proposer, aggregate, PTC, proposer preferences, payload envelope (`pq-dc` adds head vote) |
 | RANDAO | the slot's VRF secret plus its Merkle branch, from a depth-31 tree registered before the fork |
 | Aggregators | an aggregation committee per beacon committee, sampled by balance; no selection proofs |
-| Registration | EIP-8483: 64 bytes (XMSS key + VRF root) from the **withdrawal address**, with a leanXMSS proof of possession checked by the predeploy |
+| Registration | EIP-8483: 64 bytes when written, now 80 (40 B XMSS key + 40 B VRF root) from the **withdrawal address**, with a leanXMSS proof of possession checked by the predeploy |
 | Unregistered | given an unusable key derived from the BLS key, exited at the fork, withdrawable 2^14 epochs later; `0x00` credentials stay locked |
 | Deposits | no signature; a leanXMSS-signed preregistration binds key, withdrawal credentials and VRF root |
 | Exits | execution-layer requests, leanXMSS-signed, verified by the system contract; anyone can submit one |
