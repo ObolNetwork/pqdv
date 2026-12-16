@@ -82,7 +82,7 @@ consensus then makes re-keying cheap.
   worth.
 - With the single-layer parameters the spec adopted in December 2026 (64 chains per one-time key), our traffic model
   gives 72.6 GB per 65,536 one-time keys for 3-of-4. That's **~275 GB of MPC traffic per key per operator** at the earlier leanXMSS parameters; at 144-bit security
-(1.28 MB per leaf, measured) it is ~335 GB.
+(1.28 MB per leaf, measured) it is ~335 GB, and at 160-bit (1.42 MB per leaf, measured) about 372 GB.
   - The model matches our measured runs to 0.2–0.3% at 2-of-3 and 3-of-4 ([dkg-bench](dkg-bench.md)).
   - It replaces an earlier formula that was exact only for n = 2t − 1 clusters and gave a 43–87 GB range for 3-of-4.
   - 5-of-7 is ~1.08× 3-of-4.

@@ -35,8 +35,9 @@ in a way that costs DVs far more.
   single-layer keys with slot-indexed leaves expire once their pre-built leaves run out. Without a PQ-signed rotation,
   that forces an exit ([table](#7-what-we-ask-of-ethereum)).
 - **Where Ethereum stands (December 2026).** The consensus-specs `pq` branch has adopted most of what DVs need:
-  1. **single-layer leanXMSS:** one tree of height 32, 72 chains per one-time key, 1,894 B signatures (144-bit, leanVM
-     `bindings-v0.23.0`, December 2026; earlier figures here used 64 chains and 1,556 B);
+  1. **single-layer leanXMSS:** one tree of height 32, 80 chains per one-time key, 2,264 B signatures and 40 B keys
+     (160-bit, leanVM `bindings-v0.24.0-beta.1`, the pq-orbit spec as of 15 December 2026; earlier figures here used
+     72 chains and 1,894 B at 144-bit, and before that 64 chains and 1,556 B);
   2. **leaves chosen by the signer:** verifiers no longer check which leaf a message uses, and the validator guide
      gives a simple counter as an example. DVs can allocate densely, one leaf per signature made;
   3. **pruned keys:** the reference library builds a key over a chosen range of leaves, so a DV builds ~3 years of
@@ -306,7 +307,7 @@ The choice is between the network paying on every signature and the signer payin
 |---|---|---|---|
 | two layers, stateless (today) | 2,404 B | ~2× | ~1 GB of DKG to register; trees built in the background |
 | two layers, top layer pre-aggregated | ~1,200 B | ~1× | as above, plus published top-layer certificates and a 0.5–1 GB cache per node |
-| single layer (height 32, now in the spec) | 1,894 B | ~1× (100 Keccak-f per verify, against 186) | the whole key lifetime: ~0.9 TB per DV key for 10 years at today's finality, ~29 TB at 12 s |
+| single layer (height 32, now in the spec) | 2,264 B | ~1× (100 Keccak-f per verify, against 186) | the whole key lifetime: ~0.9 TB per DV key for 10 years at today's finality, ~29 TB at 12 s |
 
 - **Proving fits even at 1.4M validators.** Under PQ-Gasper, with leanVM's benchmark of ~2,000 aggregations per
   second on a 12-core machine, proving a committee takes 0.5–1.4 s against a 2.4 s budget.
