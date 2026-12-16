@@ -217,23 +217,40 @@ and 1.5 GB for three years, which no VC should have to carry.
 The proof shows that a commitment belongs to the signed cache. It doesn't show the cache is right: that is the
 ceremony's job, done by every operator.
 
-### 4.7 One-offs: canonical and stateless (proposed)
+### 4.7 One-offs: fixed leaves, canonical messages, sign-once binding
 
-Some messages are signed once, outside the duty path, at reserved leaves: the proof of possession at leaf 0, a
-pre-signed exit and preregistration. The proposal: each reserved leaf signs exactly one **canonical** message, so
-signing it again is idempotent and no one-off ledger is needed.
-- A pre-signed exit: only the canonical exit for the signer's own validator, with a fixed domain and epoch.
-- The proof of possession: only the canonical message for (chain, BLS key, XMSS key), at leaf 0.
-- The withdrawal-credentials preregistration (EIP-8205, adopted in the pq-orbit spec, where deposits themselves are
-  unsigned): one binding of (XMSS key, withdrawal credentials, VRF root) per key. The spec already says to change a
-  binding by generating a new key, and to renew one by resubmitting the same request. So a signer keeps one fixed
-  leaf for it, its existing leaf record refuses a different binding there, and a renewal reuses the stored signed
-  request.
-- Anything else needs an explicit developer override. No normal path offers it, and the credentials a VC uses for
-  duties never reach these leaves.
+Some messages are signed once, outside the duty path, in a reserved one-off region (leaves 0 to 15 in orbit-v0;
+gasper-v0 has its own, 0 to 255). Each kind has a **fixed leaf**:
 
-Anything that allows two messages at one reserved leaf, such as a caller-chosen exit epoch, breaks this and needs a
-leaf per message or a ledger.
+| Leaf | One-off | Policy |
+| --- | --- | --- |
+| 0 | EIP-8483 registration proof of possession | canonical message for (chain, BLS key, XMSS key): re-signing is idempotent |
+| 1 | EIP-8205 withdrawal-credentials preregistration | sign once (below) |
+| 2 | voluntary exit | canonical exit for the signer's own validator, fixed domain and epoch: re-signing is idempotent |
+| 3 and up | spare | only an explicit re-bind (below) |
+
+The signer's existing leaf record holds a root per used leaf, so the canonical one-offs need no ledger: a second
+signing of the same message is idempotent, and any other message at that leaf is refused.
+
+The preregistration (adopted in pq-orbit, where deposits themselves are unsigned) binds (XMSS key, withdrawal
+credentials, VRF root) for 8,192 epochs; the spec changes a binding by generating a new key and renews one by
+resubmitting the same request. So it is **signed once** by default:
+- sign at leaf 1 only for a key with no binding yet;
+- re-signing the identical binding is idempotent, and a renewal reuses the stored signed request;
+- a different binding is refused when the one-off record shows leaf 1 used with another root;
+- a tool also refuses when the chain shows a preregistration, a pending deposit or a validator for the key, which the
+  record can't see (a check for charon and other tooling);
+- an **optional re-bind** at a spare leaf (3 to 15) needs an explicit flag and is recorded in the one-off record. It
+  warns that any earlier signed binding stays valid: whoever holds it can submit it, and resubmit it after expiry. So
+  a re-bind only helps if the earlier binding was never published.
+
+One-offs are signed from one keystore copy with its own one-off partition record, possibly on an admin box; the duty
+partitions stay with the production signer, and each layout region is a separate guard partition. Always sign
+one-offs from the same one-off record: the policy is only as good as the record it reads. The credentials a VC uses for
+duties never reach these leaves, and its typed duty calls never offer them.
+
+Anything that allows two messages at one fixed leaf, such as a caller-chosen exit epoch, breaks this and needs a leaf
+per message or a ledger.
 
 **Unbound keys.** In pq-orbit a binding is effectively permanent: a new binding needs a new key, and an expired one
 can be resubmitted by anyone. So a key without a known destination should stay **unbound**, with no preregistration
