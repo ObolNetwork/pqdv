@@ -124,7 +124,8 @@ unstructured ones.
   scheme." ([35] is *Dealing Haystack*, ePrint 2026/1804.)
 - **Hybrid idea (§3.4, p. 14), for XMSS-MT:** run an MPC to generate `cpk` per tree, "the MPC only needs to run once
   every few hundred signatures". [us] Today's leanSig is a single tree, so this doesn't apply directly; with
-  [two-layer keys](two-layer-keys.md) it does, and it becomes our primary design: one MPC per ~3-day window.
+  [two-layer keys](two-layer-keys.md) it does, and it was our primary design (one MPC per ~3-day window) until the
+  spec chose single-layer keys with pruning.
 - **The paper gives no cost figures.** Ours are in [`dkg-and-mpc-costs.md`](dkg-and-mpc-costs.md).
 
 **What a dealer-free DKG computes [us].** Per slot per key, inside MPC: shared chain starts, the 7 chain steps on

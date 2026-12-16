@@ -5,6 +5,10 @@ leanXMSS. Written 2026-11-29 against the consensus-specs `pq` branch and the pro
 [beacon-APIs #684](https://github.com/ethereum/beacon-APIs/pull/684). See [`pq-fork.md`](pq-fork.md) for the fork
 itself and [`prawns.md`](prawns.md) for the threshold signer.
 
+> **Partly dated.** Where this page mentions a top layer, bottom trees or the `pq` branch's fixed per-slot map, it
+> describes the earlier two-layer design. The spec now uses single-layer pruned keys with signer-chosen leaves, so the
+> DKG builds one key over the leaves its layout will use ([`pq-fork.md`](pq-fork.md), [`resources.md`](resources.md)).
+
 ## TL;DR
 
 - **Keep the middleware model.** charon stays the "beacon node" in front of a stock validator client (VC). The VC

@@ -1,6 +1,11 @@
 # Two-layer validator keys
 
-Ethereum's post-quantum validator key is now a two-layer tree: [EIP-8450](eip-8450.md) registers a leanXMSS key whose
+> **Superseded design.** This page analyses EIP-8450's two-layer leanXMSS keys. EIP-8483 replaced EIP-8450, and the
+> consensus-specs PQ branches chose **single-layer** keys (height 32, 160-bit, 40 B keys, 2,264 B signatures), with
+> signer-chosen leaves and pruned keys. It's kept for the record. For the current design, see
+> [`pq-fork.md`](pq-fork.md) and the [README](../README.md).
+
+EIP-8450's post-quantum validator key was a two-layer tree: [EIP-8450](eip-8450.md) registered a leanXMSS key whose
 top tree of 2¹⁶ one-time keys certifies 2¹⁶ bottom trees. We had argued for this structure because it makes threshold
 (distributed) validators practical. This page explains it, how a DV runs it, and what it costs. Numbers are for
 EIP-8450's parameters (Keccak-256, 58 chains of 3 steps, 16-byte values) and come from

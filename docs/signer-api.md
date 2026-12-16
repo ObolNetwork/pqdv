@@ -5,8 +5,8 @@ middleware such as charon in front of them. Written 2026-12-15 for VC and remote
 parts that run today are listed in [§8](#8-status-and-open-questions).
 
 Sizes are those of leanXMSS at leanVM `bindings-v0.24.0-beta.1`, the consensus-specs `pq-orbit` parameters: a 40 B
-public key and message, 20 B hash values and a 2,264 B signature. Other docs in this repo still quote the earlier
-144-bit set (1,894 B signatures). The formats are v0 and change freely until something runs on a public devnet.
+public key and message, 20 B hash values and a 2,264 B signature. Some dated analyses in this repo quote earlier
+parameter sets. The formats are v0 and change freely until something runs on a public devnet.
 
 This doc replaces one idea from [`dv-architecture.md`](dv-architecture.md), where the VC signs with a local key of its
 own as an authorization. Here the VC (or its signer) holds a real threshold share and signs a partial. The rest of the

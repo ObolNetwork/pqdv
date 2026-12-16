@@ -1,5 +1,10 @@
 # DKG and MPC cost model for threshold leanXMSS
 
+> **Dated model.** Most of this page models EIP-8450's two-layer keys (58 chains), a design EIP-8483 and the
+> consensus-specs PQ branches superseded with single-layer 160-bit keys (80 chains), signer-chosen leaves and pruned
+> keys. The current measured cost is 1.42 MB of DKG traffic per leaf per operator at 3-of-4: see
+> [`dkg-bench.md`](dkg-bench.md) and [`pq-fork.md`](pq-fork.md).
+
 Everything here is reproducible with `python3 tools/cost_model.py`. Every input is either sourced (leanSig/leanSpec
 code, this repo's 2025 benchmarks) or a labelled assumption. Treat the outputs as **order-of-magnitude** estimates:
 there's no implementation of the DKG described here yet.
@@ -46,9 +51,9 @@ multiplications × bytes per multiplication per node.
   over GF(2⁸) is needed (larger committees).
 - **Slots:** 12 s today, 4 s on lean devnets. EIP-8450 has one key per validator; earlier sections assumed two.
 
-## 3. Results: EIP-8450 leanXMSS (the primary scenario)
+## 3. Results: EIP-8450 leanXMSS (the primary scenario when written, now superseded)
 
-[EIP-8450](eip-8450.md) registers one two-layer leanXMSS key per validator over Keccak-256. A DV runs one MPC at
+[EIP-8450](eip-8450.md) registered one two-layer leanXMSS key per validator over Keccak-256. A DV runs one MPC at
 registration (the top layer and the proof of possession) and, once duties switch, one per bottom tree, built a tree
 ahead. Per validator, per node, 3–4-party Boolean MPC at 1–3 bits per AND gate:
 
@@ -219,7 +224,7 @@ BLAKE2s DKG rounds: 3,640–17,640 (≈ 3–15 min at 50 ms RTT)
 
 ## 6. Reading the numbers
 
-- **EIP-8450 (the route Ethereum is taking).** Registration is 2–7 min at 200 Mbps with a 2¹² top range. Each bottom
+- **EIP-8450 (the route Ethereum seemed to be taking in November 2026; since superseded by single-layer keys).** Registration is 2–7 min at 200 Mbps with a 2¹² top range. Each bottom
   tree is 36–109 min, from every 3 days to every few months depending on duty cadence and leaf allocation. Storage is
   about 0.4–0.55 GB (§3). The bullets below describe single-layer keys, which no longer apply.
 - **Single-layer BLAKE2s.** Per validator and node, a 12-month key is 12–35 TB, 26 h – 3.2 days at 1 Gbps, about 3–9 Mbps amortised (§4). The Poseidon bullets below are for comparison.
@@ -258,7 +263,7 @@ consolidate, or stagger rotations across the year.
 
 ## 8. Levers, biggest first
 
-1. **Protocol: two-layer keys** ([two-layer-keys.md](two-layer-keys.md)), now in EIP-8450. They don't reduce total
+1. **Protocol: two-layer keys** ([two-layer-keys.md](two-layer-keys.md)), in EIP-8450 but not adopted by the spec. They don't reduce total
    work, but spread key generation into one MPC per bottom tree (4.4 × 10¹¹ ANDs). That bounds lock-in, allows operator
    changes at tree boundaries, and removes the "pay for 5 years up front" problem.
 2. **Signer: dense leaf allocation.** One leaf per signature instead of a fixed per-slot schedule: up to 128× less MPC
