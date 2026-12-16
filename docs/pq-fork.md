@@ -19,7 +19,7 @@ A snapshot of two live designs, both moving weekly. First written 2026-11-24 aga
 Numbers come from `tools/cost_model.py --pq`.
 
 **Update, 2026-12-07.** The `pq` branch has since moved on from what this page analyses:
-- **Single-layer leanXMSS:** height 32, 72 chains, 1,894 B signatures (144-bit since 9 December; 64 chains and 1,556 B
+- **Single-layer leanXMSS:** height 32, 80 chains, 2,264 B signatures (160-bit since 15 December; 72 chains and 1,894 B at 144-bit before that; 64 chains and 1,556 B
   before).
 - **Signer-chosen leaves:** verifiers no longer check leaves, and the 8-leaves-per-slot map is now only a guide
   example, replaced by a counter. That resolves Issue 1.

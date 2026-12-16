@@ -1,5 +1,9 @@
 # A dealerless threshold leanXMSS DKG, measured (early results, December 2026)
 
+*Update, 15 December 2026: leanXMSS moved again, to 160-bit security (20-byte hashes, 80 chains, 2,264 B signatures;
+leanVM `bindings-v0.24.0-beta.1`). Measured 3-of-4 traffic is 1.42 MB per leaf per operator, 1.11× the 144-bit figure.
+A devnet-length key (16,712 leaves) is about 23.8 GB.*
+
 *Update, 14 December 2026: leanXMSS moved to 144-bit security (18-byte hashes, 72 chains, 1,894 B signatures). The
 measurements below are at the earlier parameters. Re-measured at 3-of-4, a leaf now costs 1,280,614 B of traffic per
 operator against 1,110,804 B, 1.15× more, so scale the traffic and time figures here by about 1.15.*
