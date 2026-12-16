@@ -235,6 +235,14 @@ signing it again is idempotent and no one-off ledger is needed.
 Anything that allows two messages at one reserved leaf, such as a caller-chosen exit epoch, breaks this and needs a
 leaf per message or a ledger.
 
+**Unbound keys.** In pq-orbit a binding is effectively permanent: a new binding needs a new key, and an expired one
+can be resubmitted by anyone. So a key without a known destination should stay **unbound**, with no preregistration
+signed, rather than bound to a placeholder address. Cluster creation therefore needs a **no-deposit mode** for such
+keys: the key, its cache and its registration proof are made, but no binding. The binding is signed later, once the
+withdrawal credentials are chosen. Deposit tooling should enforce bind, then confirm on chain, then deposit, and never
+deposit to an unbound key. *Idea, not required:* if EIP-8205 let a binding lapse for good, for example cancellable by
+the withdrawal address or not renewable by others, placeholder bindings would become recoverable after expiry.
+
 For a threshold key, these are signed in a short cluster ceremony like charon's proposer-config edit: a synchronous
 p2p session for both rounds, with an optional asynchronous path through a coordination API.
 
