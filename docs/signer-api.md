@@ -224,11 +224,19 @@ pre-signed exit and preregistration. The proposal: each reserved leaf signs exac
 signing it again is idempotent and no one-off ledger is needed.
 - A pre-signed exit: only the canonical exit for the signer's own validator, with a fixed domain and epoch.
 - The proof of possession: only the canonical message for (chain, BLS key, XMSS key), at leaf 0.
+- The withdrawal-credentials preregistration (EIP-8205, adopted in the pq-orbit spec, where deposits themselves are
+  unsigned): one binding of (XMSS key, withdrawal credentials, VRF root) per key. The spec already says to change a
+  binding by generating a new key, and to renew one by resubmitting the same request. So a signer keeps one fixed
+  leaf for it, its existing leaf record refuses a different binding there, and a renewal reuses the stored signed
+  request.
 - Anything else needs an explicit developer override. No normal path offers it, and the credentials a VC uses for
   duties never reach these leaves.
 
 Anything that allows two messages at one reserved leaf, such as a caller-chosen exit epoch, breaks this and needs a
 leaf per message or a ledger.
+
+For a threshold key, these are signed in a short cluster ceremony like charon's proposer-config edit: a synchronous
+p2p session for both rounds, with an optional asynchronous path through a coordination API.
 
 ## 5. Leaf records and restarts
 
