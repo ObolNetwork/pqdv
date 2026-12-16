@@ -427,6 +427,7 @@ How a VC and its remote signer hold a share, call by call: [`docs/signer-api.md`
 | | |
 |---|---|
 | [`docs/pq-fork.md`](docs/pq-fork.md) | EIP-8483 and the consensus-specs PQ forks read for DVs: leaf allocation, VRF tree, withdrawal-address registration |
+| [`docs/registration-and-deposits.md`](docs/registration-and-deposits.md) | how PQ keys get registered and deposited: migration, consolidation, preregistration, unsigned deposits; the three ways to sign one-offs; the order and waits that prevent front-running and reorg theft |
 | [`docs/resources.md`](docs/resources.md) | memory, disk and caching per threshold key at 160-bit: who holds what, the sequential access pattern, read-ahead, and plans to shrink RAM and share the cache |
 | [`docs/economics.md`](docs/economics.md) | whether PQ DVs stay economic: hosting and egress against operator revenue (delegated) and the 10% rule (own stake), at $1,700/ETH |
 | [`docs/dv-architecture.md`](docs/dv-architecture.md) | how charon runs a PQ DV: VC middleware, where shares live, who proves, PQ transport and node identity, devnet milestones |
