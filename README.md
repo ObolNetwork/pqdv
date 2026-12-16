@@ -393,6 +393,7 @@ How a VC and its remote signer hold a share, call by call: [`docs/signer-api.md`
 | | |
 |---|---|
 | [`docs/eip-8450.md`](docs/eip-8450.md) | EIP-8450 read for DVs: issues, opportunities, what to build now, asks |
+| [`docs/resources.md`](docs/resources.md) | memory, disk and caching per threshold key at 160-bit: who holds what, the sequential access pattern, read-ahead, and plans to shrink RAM and share the cache |
 | [`docs/pq-fork.md`](docs/pq-fork.md) | EIP-8483 and the consensus-specs `pq` emergency fork read for DVs: leaf allocation, VRF tree, withdrawal-address registration |
 | [`docs/economics.md`](docs/economics.md) | whether PQ DVs stay economic: hosting and egress against operator revenue (delegated) and the 10% rule (own stake), at $1,700/ETH |
 | [`docs/dv-architecture.md`](docs/dv-architecture.md) | how charon runs a PQ DV: VC middleware, where shares live, who proves, PQ transport and node identity, devnet milestones |
