@@ -261,7 +261,43 @@ deposit to an unbound key. *Idea, not required:* if EIP-8205 let a binding lapse
 the withdrawal address or not renewable by others, placeholder bindings would become recoverable after expiry.
 
 For a threshold key, these are signed in a short cluster ceremony like charon's proposer-config edit: a synchronous
-p2p session for both rounds, with an optional asynchronous path through a coordination API.
+p2p session, with an optional asynchronous path through a coordination API.
+
+**Consolidations need no one-off.** A consolidating source is authorised by its own withdrawal address, registers no
+PQ material and needs no leanXMSS proof of possession, so it burns no leaf of the target's key (consensus-specs #5987,
+EIP-8483 PR #12927). The one-off region caps nothing; the only fan-in limit is EIP-8483's per-target cap.
+
+### 4.8 Cold and offline one-off signing (proposed)
+
+*Design, not built.* One-offs are often signed on machines that never run a duty signer, so the one-off ceremony has
+**one request and partial format with three transports**: a synchronous p2p ceremony over the cluster's
+authenticated connections, an asynchronous exchange through a coordination API (for charon, the Obol API), and files
+carried between cold machines. The transport grants nothing: each signer checks the request against its keystore,
+its one-off record and the lock, and the combiner checks every partial and the final signature against the lock.
+
+- **Request:** key, leaf, the exact binding, the quorum, ρ (below) and the leaf's public data (its cache record with
+  an SSZ proof against the lock's cache root, and its authentication path), so no cold machine needs the cache. Each
+  signer recomputes the signing root from the binding (§4.5).
+- **All shares on one cold machine:** one command signs with each share, each updating its own one-off record, and
+  combines locally (in charon: `charon deposit sign --offline --validator-private-keys ks0,ks1,ks2 --lock
+  cluster-lock.json --withdrawal-address 0x…`).
+- **Separate cold machines, one round trip:** a prepare step writes the request, each machine signs it offline and
+  writes its partial, and a combine step checks everything against the lock (`charon deposit prepare`, `deposit sign
+  --offline --request`, `deposit combine`). Online, `charon deposit sign` and `charon deposit fetch` produce the
+  EIP-8205 preregistration over p2p or the Obol API.
+- **Outputs** follow ethstaker-deposit-cli's file names and contents (`pq_registrations/pq_registration_data-<timestamp>.json`
+  for EIP-8483 registrations and consolidations, `deposit_registrations/deposit_registration_data-<timestamp>.json`
+  for EIP-8205 preregistrations), plus an EIP-8559 file per share covering the leaves signed (§5.5). Signatures go in
+  as produced, with the leaf index little-endian.
+- **Secure by default:** signing requires each share's one-off record next to its keystore, matching the key and the
+  chain (the chain check needs a field the record doesn't have yet), and refuses while a running duty signer holds the records directory (its single-writer lock). The one-off
+  region is its own record partition, so a cold copy of the keystore and its one-off record is the normal way to
+  sign. Only an explicit, loudly named developer override lifts these checks.
+- **Round 1 at key generation:** ρ for a leaf is fixed and independent of the message, so the key ceremony forms ρ
+  for every one-off leaf and stores it with the cluster files. Cold signing, pre-signed exits included, is then a
+  single pass. A one-off leaf's signing instance is its fixed kind, so the leaf is bound before anything is released,
+  and the signer still checks ρ against the proven commitment. Duty leaves keep their epoch-ahead round 1; whether
+  their ρ could be exposed early is open (§8).
 
 ## 5. Leaf records and restarts
 
@@ -273,6 +309,7 @@ be re-opened for its own root, for a retry or a further quorum. Nothing below th
 root, is ever opened. Pending bindings from reserve sit beside it.
 
 The keystore, its leaf record and its EIP-3076 history are **one unit**: they move, import and export together.
+EIP-8559 carries the leaf ranges and the history in one file (§5.5).
 
 ### 5.2 One live copy
 
@@ -292,7 +329,7 @@ None needs chain finality or a chain scan.
 | Level | When | Attestation leaves | Other classes |
 |---|---|---|---|
 | **0** | record intact, no restore marked, storage rollback can be ruled out | resume from the record at once | disabled until the cluster has a certified allocation history |
-| **1** | restore marked, or a signer that can't rule out rollback of its own storage | boot fence | disabled |
+| **1** | restore marked, an EIP-8559 import, or a signer that can't rule out rollback of its own storage | boot fence | disabled |
 | **2** | record lost, nothing else known | boot fence | disabled |
 
 **Boot fence.** With the trusted clock's upper bound at boot in epoch C, the first attestation target the signer
@@ -301,13 +338,33 @@ above the fence was ever opened. Cost: about three epochs of attestations per fe
 restarts and rolling updates cost nothing. A TEE signer on host disk can't rule out rollback, so it is fenced on every
 start.
 
+### 5.5 Interchange: EIP-8559
+
+Leaf records move between signers as [EIP-8559](https://github.com/ethereum/EIPs/pull/12926) files (a draft): EIP-3076
+with `interchange_format_version` "6" and, per leanXMSS public key, `used_leaf_ranges` (inclusive `{first, last}`)
+beside `signed_blocks` and `signed_attestations`. It replaces the EIP-3076 extension this doc proposed earlier. The
+windowed record of §5.1 stays the signer's internal format.
+
+- **Export** is safe though lossy: every leaf below each class's base, every used leaf of the window, every pending
+  binding, the last signed leaf, and the whole of a class that is exhausted or awaiting its fence, all as ranges.
+  Export and import run only while the signer is stopped.
+- **It drops the per-leaf roots,** so an imported used leaf can't be re-opened for its own root. A migrated share
+  never needs to retry an old duty. Class structure comes back from the keystore's `layout`.
+- **An import is a union** of the file's ranges with any record already there; nothing is replaced. It puts the
+  signer at restart level 1, so the boot fence applies.
+- **One file per share.** `pubkey` is the group key, the same at every operator. A union of several operators' files
+  is safe (it only refuses more); another operator's file in place of your own isn't, since it can miss leaves your
+  share used. Name files per share.
+- Key and one-off ceremonies write a file per share covering the leaves they signed, as EIP-8559 asks of a tool that
+  signs the proof of possession.
+
 ## 6. Keystores and import
 
 | Keystore | Scheme | Import |
 |---|---|---|
 | EIP-2335 | BLS | as today, with optional EIP-3076 history |
-| ERC-8519 | `leanxmss` (solo) | decrypt, regenerate the public key from the seed and compare; import the leaf record, or start fenced |
-| Threshold keystore ERC ([ObolNetwork/ERCs#1](https://github.com/ObolNetwork/ERCs/pull/1)) | `leanxmss-threshold-prawns-v0` | the ERC's loading checks, then pin to the signed lock (below) |
+| ERC-8519 | `leanxmss` (solo) | decrypt, regenerate the public key from the seed and compare; import the EIP-8559 file, or start fenced |
+| Threshold keystore ERC ([ObolNetwork/ERCs#1](https://github.com/ObolNetwork/ERCs/pull/1)) | `leanxmss-threshold-prawns-v0` | the ERC's loading checks, then pin to the signed lock (below); import the share's EIP-8559 file (level 1), or start fenced |
 
 The threshold keystore is an ERC-8519 keystore (version 5) with a new `scheme`, an encrypted share, and clear fields:
 `threshold`, `operators`, `index`, `leaves`, `layout`, `vrf` and `cache`. A tool that only knows ERC-8519 refuses it,
@@ -368,8 +425,8 @@ option in the Prysm, Nimbus or Lodestar docs, which matters for a signer that ho
 - The signer HTTP API above: discover, reserve, sign, admin. Draft upstream text for the remote-signing and keymanager
   APIs is being prepared.
 - The `dv_*` leaf fields on charon's duties responses.
-- Keymanager import of threshold keystores, listing by scheme, and delete with leaf-record export as an EIP-3076
-  extension.
+- Keymanager import of threshold keystores, listing by scheme, and delete with leaf-record export as an EIP-8559 file.
+- Cold and offline one-off signing with round 1 made at key generation (§4.8).
 - The ERC's signer-only loading path and its `cache.hash_tree_root` field.
 - Canonical one-offs; the remote-signer mode of `charon alpha validator config`.
 - An `Eth-DV-Scheme` header, so a second two-phase threshold scheme can plug in.
@@ -379,10 +436,13 @@ option in the Prysm, Nimbus or Lodestar docs, which matters for a signer that ho
 2. Should reserve and sign be batched over many keys in one call, or one call per key?
 3. Error codes in a response body: today's remote-signing API returns bare status codes.
 4. Who supplies the expected lock hash and origin at import: the request, or the signer's own config?
-5. The leaf-record interchange format: one record per class, window and restore mark.
+5. The leaf-record interchange: EIP-8559, adopted (§5.5). Open: whether to propose an optional per-leaf root and a
+   note that DV shares share one public key upstream.
 6. Should a signer check decision evidence (the cluster's signed COMMITs) before round 2? That would stop even a
    faulty local charon from making it burn a leaf. Not specified yet.
-7. A header or a typed DV route for selections on busy nodes, where 4 KiB holds about 31 validators per slot.
+7. A header or a typed DV route for selections on busy nodes, where 4 KiB holds about 30 validators per slot.
+8. Could duty leaves get their ρ at key generation, as one-off leaves do? That drops round 1 from the duty path, but
+   exposes every duty leaf's ρ long before its message. Not adopted.
 
 **Further reading:**
 - [Distributed validator middlewares and post-quantum signatures](https://ethresear.ch/t/26391) on ethresear.ch;

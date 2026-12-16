@@ -37,7 +37,8 @@ flowchart LR
 | Item | Size per 3-year key | Held by | Where |
 |---|---|---|---|
 | Secret share | ~0.3 KB | signer | encrypted keystore |
-| Leaf records | ~14 KB (2,754 B per partition) | signer | disk, synced before each disclosure |
+| Leaf records | ~14 KB (2,754 B per partition) | signer | disk, synced before each disclosure; moved between signers as EIP-8559 files |
+| One-off ρ, made at key generation (proposed) | 320 B (20 B for each of 16 one-off leaves) | every operator | with the cluster files |
 | Commitments a signer has asked for | 20 B each, plus a 660 B proof to check | signer | memory |
 | Public cache rows | 4,800 B per leaf (~1.5 GB) | charon | **disk**, read per signature |
 | Merkle levels of the key's tree | ~12.5 MB (about 2 × 20 B per leaf) | charon | memory today |
