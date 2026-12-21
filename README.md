@@ -39,8 +39,9 @@ key generation, and they're known.
      keys, 2,264 B signatures;
   3. **leaves chosen by the signer,** and **pruned keys** in the reference library;
   4. **two fork drafts:** consensus-specs `pq-orbit` (`CORE_SIZE` 7,168, `ORBIT_SIZE` 1,024; the orb-devnet-0
-     target) and the `pq` branch, which keeps Gasper (the pq-devnet-5 target). In `pq-orbit`, deposits carry no signature,
-     and an EIP-8205 preregistration binds (XMSS key, withdrawal credentials, VRF root) against front-running.
+     target) and the `pq` branch, which keeps Gasper (the pq-devnet-5 target). For deposits we assume EIP-8394 as
+     EIPs#12968 revises it: the key signs a deposit that binds its withdrawal credentials, and an EL key registry
+     reverts any repeat deposit, which closes front-running.
 
   **What's left to ask:**
   - **a way to move to a new key:** a cheap rotation, or under PQ-Gasper a new validator plus consolidation;
@@ -53,7 +54,7 @@ key generation, and they're known.
     us: the cluster makes the key and the proof, and the stake owner sends them.
   - **The library.** [tlxmss](https://github.com/ObolNetwork/tlxmss) (experimental, unaudited) runs dealerless key
     generation at 2-of-3, 3-of-5 and 3-of-4, signs with PRAWNS, and lays keys out as `gasper-v0` or `orbit-v0`. Three
-    one-off messages sit at fixed leaves: 0 the proof of possession, 1 the preregistration, 2 the exit.
+    one-off messages sit at fixed leaves: 0 the proof of possession, 1 the deposit binding, 2 the exit.
   - **The timing.** We expect the registration contract to go live at least ~2 months before the consensus layer starts
     reading registrations, and possibly ~9 months. That window is when clusters run their key generation and hand
     registrations to stake owners. Overwrites are allowed until the consensus layer reads them.
@@ -202,7 +203,7 @@ Model and assumptions: [`docs/dkg-and-mpc-costs.md`](docs/dkg-and-mpc-costs.md).
 | stage | what happens | resources (per validator, per operator, 3-of-4) |
 |---|---|---|
 | Cluster formation | agree config, threshold, operators | as today |
-| Key generation | MPC builds the pruned key over its layout's leaves; the operators draw the VRF seed; the cluster signs the proof of possession at leaf 0 and, for a new validator, the EIP-8205 preregistration at leaf 1 | ~440 GB for a 3-year key, ~24 GB for an 8-week devnet key |
+| Key generation | MPC builds the pruned key over its layout's leaves; the operators draw the VRF seed; the cluster signs the proof of possession at leaf 0 and, for a new validator, the EIP-8394 deposit binding at leaf 1 | ~440 GB for a 3-year key, ~24 GB for an 8-week devnet key |
 | Registration (Heze) | the cluster hands 80 B of `pq_data` and the proof of possession to the withdrawal address, which sends the EIP-8483 request | one request from the owner |
 | Dormant period | keys registered, BLS still signs duties | none |
 | PQ fork | duties move to leanXMSS; unregistered validators exit | |
@@ -366,7 +367,7 @@ Smaller points, the things we no longer ask for, and the earlier asks are in
 Why threshold-friendly keys make staking more secure:
 - **No forced single point of failure.** Without them, every post-quantum validator key would have to live whole on
   one machine. One compromise could make it slashable, and one outage takes it offline.
-- **One-off messages can stay cold.** The proof of possession, the preregistration and the exit sit at fixed leaves
+- **One-off messages can stay cold.** The proof of possession, the deposit binding and the exit sit at fixed leaves
   (0, 1 and 2), so they can be signed on offline machines ([`docs/signer-api.md`](docs/signer-api.md)).
 
 More detail: [`docs/ethereum-design-decisions.md`](docs/ethereum-design-decisions.md).
@@ -378,7 +379,7 @@ More detail: [`docs/ethereum-design-decisions.md`](docs/ethereum-design-decision
 *The figure dates from the EIP-8450 design; the list below is current.*
 
 The critical path, registration first:
-1. **MPC key generation** of pruned single-layer keys, with the proof of possession at leaf 0 and the preregistration
+1. **MPC key generation** of pruned single-layer keys, with the proof of possession at leaf 0 and the deposit binding
    at leaf 1. tlxmss does this today; next is charon, tested on devnets.
 2. **charon: registration.** Hand the 80 bytes of `pq_data` and the proof of possession to the withdrawal address
    (EIP-8483), ready for when the registration contract goes live in Heze. That's expected at least ~2 months, and
@@ -427,7 +428,7 @@ How a VC and its remote signer hold a share, call by call: [`docs/signer-api.md`
 | | |
 |---|---|
 | [`docs/pq-fork.md`](docs/pq-fork.md) | EIP-8483 and the consensus-specs PQ forks read for DVs: leaf allocation, VRF tree, withdrawal-address registration |
-| [`docs/registration-and-deposits.md`](docs/registration-and-deposits.md) | how PQ keys get registered and deposited: migration, consolidation, preregistration, unsigned deposits; the three ways to sign one-offs; the order and waits that prevent front-running and reorg theft |
+| [`docs/registration-and-deposits.md`](docs/registration-and-deposits.md) | how PQ keys get registered and deposited: migration, consolidation, and EIP-8394 signed deposits with an EL key registry and optional preregistration (EIPs#12968); the three ways to sign one-offs; the attacks closed and what remains (unsigned top-ups); unsigned deposits with EIP-8205 as predecessors |
 | [`docs/resources.md`](docs/resources.md) | memory, disk and caching per threshold key at 160-bit: who holds what, the sequential access pattern, read-ahead, and plans to shrink RAM and share the cache |
 | [`docs/economics.md`](docs/economics.md) | whether PQ DVs stay economic: hosting and egress against operator revenue (delegated) and the 10% rule (own stake), at $1,700/ETH |
 | [`docs/dv-architecture.md`](docs/dv-architecture.md) | how charon runs a PQ DV: VC middleware, where shares live, who proves, PQ transport and node identity, devnet milestones |
