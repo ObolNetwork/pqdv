@@ -225,24 +225,27 @@ gasper-v0 has its own, 0 to 255). Each kind has a **fixed leaf**:
 | Leaf | One-off | Policy |
 | --- | --- | --- |
 | 0 | EIP-8483 registration proof of possession | canonical message for (chain, BLS key, XMSS key): re-signing is idempotent |
-| 1 | EIP-8205 withdrawal-credentials preregistration | sign once (below) |
+| 1 | deposit binding: the EIP-8394 deposit or preregistration message (EIPs#12968) | sign once (below) |
 | 2 | voluntary exit | canonical exit for the signer's own validator, fixed domain and epoch: re-signing is idempotent |
 | 3 and up | spare | only an explicit re-bind (below) |
 
 The signer's existing leaf record holds a root per used leaf, so the canonical one-offs need no ledger: a second
 signing of the same message is idempotent, and any other message at that leaf is refused.
 
-The preregistration (adopted in pq-orbit, where deposits themselves are unsigned) binds (XMSS key, withdrawal
-credentials, VRF root) for 8,192 epochs; the spec changes a binding by generating a new key and renews one by
-resubmitting the same request. So it is **signed once** by default:
+The deposit binding (EIP-8394 as ethereum/EIPs#12968 revises it, provisional) signs
+`keccak256(POP_DOMAIN ‖ chain_id ‖ contract ‖ XMSS key ‖ VRF root ‖ withdrawal credentials ‖ sweep threshold)`; the
+amount is not signed. The same signature serves a direct deposit and a preregistration, and the contract's key
+registry makes either one final: a used key can't be claimed again, and a preregistration never expires. See
+[`registration-and-deposits.md`](registration-and-deposits.md). So it is **signed once** by default:
 - sign at leaf 1 only for a key with no binding yet;
-- re-signing the identical binding is idempotent, and a renewal reuses the stored signed request;
-- a different binding is refused when the one-off record shows leaf 1 used with another root;
-- a tool also refuses when the chain shows a preregistration, a pending deposit or a validator for the key, which the
-  record can't see (a check for charon and other tooling);
+- re-signing the identical binding is idempotent;
+- a different binding (another address, sweep threshold, chain or contract) is refused when the one-off record shows
+  leaf 1 used with another root;
+- a tool also refuses when the key's registry word on the EL isn't zero, which the record can't see (a check for
+  charon and other tooling);
 - an **optional re-bind** at a spare leaf (3 to 15) needs an explicit flag and is recorded in the one-off record. It
-  warns that any earlier signed binding stays valid: whoever holds it can submit it, and resubmit it after expiry. So
-  a re-bind only helps if the earlier binding was never published.
+  warns that any earlier signed binding stays valid: whoever holds it can claim the key with it first. So a re-bind
+  only helps if the earlier binding was never published.
 
 One-offs are signed from one keystore copy with its own one-off partition record, possibly on an admin box; the duty
 partitions stay with the production signer, and each layout region is a separate guard partition. Always sign
@@ -252,13 +255,13 @@ duties never reach these leaves, and its typed duty calls never offer them.
 Anything that allows two messages at one fixed leaf, such as a caller-chosen exit epoch, breaks this and needs a leaf
 per message or a ledger.
 
-**Unbound keys.** In pq-orbit a binding is effectively permanent: a new binding needs a new key, and an expired one
-can be resubmitted by anyone. So a key without a known destination should stay **unbound**, with no preregistration
-signed, rather than bound to a placeholder address. Cluster creation therefore needs a **no-deposit mode** for such
-keys: the key, its cache and its registration proof are made, but no binding. The binding is signed later, once the
-withdrawal credentials are chosen. Deposit tooling should enforce bind, then confirm on chain, then deposit, and never
-deposit to an unbound key. *Idea, not required:* if EIP-8205 let a binding lapse for good, for example cancellable by
-the withdrawal address or not renewable by others, placeholder bindings would become recoverable after expiry.
+**Unbound keys.** A binding is permanent: a new binding needs a new key, a preregistration never expires, and the
+contract address is part of the message. So a key without a known destination should stay **unbound**, with no
+binding signed, rather than bound to a placeholder address. Cluster creation therefore needs a **no-deposit mode** for
+such keys: the key, its cache and its registration proof are made, but no binding. The binding is signed later, once
+the withdrawal credentials are chosen, and can then be sent as a preregistration that anyone funds later with the
+finalize call. Deposit tooling should read the key's registry word before funding, and fall back to finalize when it
+already holds this binding's digest.
 
 For a threshold key, these are signed in a short cluster ceremony like charon's proposer-config edit: a synchronous
 p2p session, with an optional asynchronous path through a coordination API.
@@ -284,10 +287,12 @@ its one-off record and the lock, and the combiner checks every partial and the f
 - **Separate cold machines, one round trip:** a prepare step writes the request, each machine signs it offline and
   writes its partial, and a combine step checks everything against the lock (`charon deposit prepare`, `deposit sign
   --offline --request`, `deposit combine`). Online, `charon deposit sign` and `charon deposit fetch` produce the
-  EIP-8205 preregistration over p2p or the Obol API.
+  EIP-8394 deposit binding over p2p or the Obol API. In charon these are `charon alpha pq deposit …`, and the EIP-8483
+  registration is `charon create registration`.
 - **Outputs** follow ethstaker-deposit-cli's file names and contents (`pq_registrations/pq_registration_data-<timestamp>.json`
-  for EIP-8483 registrations and consolidations, `deposit_registrations/deposit_registration_data-<timestamp>.json`
-  for EIP-8205 preregistrations), plus an EIP-8559 file per share covering the leaves signed (§5.5). Signatures go in
+  for EIP-8483 registrations and consolidations, `deposits/deposit_data-<timestamp>.json` for EIP-8394 deposit
+  bindings with their deposit, preregister and finalize calldata), plus an EIP-8559 file per share covering the leaves
+  signed (§5.5). Signatures go in
   as produced, with the leaf index little-endian.
 - **Secure by default:** signing requires each share's one-off record next to its keystore, matching the key and the
   chain (the chain check needs a field the record doesn't have yet), and refuses while a running duty signer holds the records directory (its single-writer lock). The one-off

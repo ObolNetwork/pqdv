@@ -29,12 +29,14 @@ Numbers come from `tools/cost_model.py --pq`.
 - **Signer-chosen leaves:** any leaf verifies, and the 8-leaves-per-slot map is gone; the validator guide's example is
   a counter. That resolves Issue 1.
 - **Two fork drafts:** `pq-orbit` (eda0e51e and later: `CORE_SIZE` 7,168, `ORBIT_SIZE` 1,024, the
-  orb-devnet-0 target), where deposits carry no signature and an EIP-8205 preregistration binds (XMSS key, withdrawal
-  credentials, VRF root); and `pq`, which keeps Gasper (pq-devnet-5). The VRF tree in `pq-orbit` has depth 32.
+  orb-devnet-0 target), and `pq`, which keeps Gasper (pq-devnet-5). For deposits we assume EIP-8394 as
+  ethereum/EIPs#12968 revises it: signed deposits that bind (XMSS key, VRF root, withdrawal credentials, sweep
+  threshold) and an EL key registry, replacing pq-orbit's unsigned deposits and EIP-8205 preregistration
+  ([`registration-and-deposits.md`](registration-and-deposits.md)). The VRF tree in `pq-orbit` has depth 32.
 - **DV costs, measured at 3-of-4 and 160-bit:** 1.42 MB of DKG traffic per leaf per operator. A 3-year `gasper-v0`
   key (312,336 leaves) is ~440 GB; an 8-week devnet `orbit-v0` key (16,712 leaves) ~24 GB. The public cache is
   4,820 B per leaf (~1.5 GB per 3-year key), held by charon.
-- **Our layouts** reserve fixed one-off leaves: 0 for the proof of possession, 1 for the preregistration, 2 for the
+- **Our layouts** reserve fixed one-off leaves: 0 for the proof of possession, 1 for the deposit binding, 2 for the
   exit ([`signer-api.md`](signer-api.md)).
 
 The sections below are kept for the record. Where they mention a "top layer", 64-byte registrations or 2,404 B
@@ -96,6 +98,12 @@ and a few fields change meaning:
 | **preregistration** (new system contracts, request types `0x07` validator, `0x08` builder) | binds an XMSS key to its withdrawal credentials (and VRF root), signed by the key. The contract checks the signature. Stops front-running, now that deposits carry no signature |
 | **voluntary exits** (new system contract, request type `0x09`) | the validator signs its exit with XMSS, the contract checks it, and anyone can submit it. Exits leave the block body. `VoluntaryExitRequest` carries only the pubkey; the exit's EIP is still `EIPXXXX` |
 | **PQ registration** (EIP-8483 predeploy, now in Heze) | before the fork, the withdrawal address registers the XMSS key and VRF root |
+
+*December 18 on:* the deposit and preregistration rows above are superseded in our model by EIP-8394 as
+ethereum/EIPs#12968 revises it (a draft). It adds a new deposit contract with signed deposits that bind the
+credentials, an EL key registry that reverts repeat deposits, an optional set-once preregistration, and unsigned
+top-ups. It stops legacy deposits and EIP-8483 forwarding at its fork. See
+[`registration-and-deposits.md`](registration-and-deposits.md).
 | `BLSToExecutionChange` | disabled |
 
 - **Legacy requests.** A deposit naming a BLS key after the fork creates a validator with a placeholder key, which is
@@ -205,8 +213,9 @@ and a few fields change meaning:
   - A cluster can sign the preregistration and a few exits during cluster creation, while the ceremony holds the
     shares, and hand them to the stake owner.
   - Otherwise it signs them later in a normal session, or the withdrawal address exits through EIP-7002.
-- **Deposit front-running.** New validators preregister, signed by the new key, before depositing. That's one more
-  threshold signature in the cluster-creation flow.
+- **Deposit front-running.** Under EIP-8394 as revised, a new validator's key signs its deposit binding (leaf 1), and
+  the contract's key registry reverts any repeat deposit. That's one more threshold signature in the cluster-creation
+  flow.
 
 ### Issue 5: STARK aggregation for aggregators
 
