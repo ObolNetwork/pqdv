@@ -109,8 +109,10 @@ flowchart TD
 ## Signing a one-off: three ways
 
 All three use the same request and partial formats, and every share checks the message against the policy and its own
-one-off record before it signs. The commands below are charon's planned interface for EIP-8394 deposits; its
-development branch still signs the earlier EIP-8205 message, and some of the flags named here aren't built yet.
+one-off record before it signs. The commands below are built on charon's PQ development branches
+(`oisin/pq-test-registration` and `oisin/pq-deposit`) for EIP-8394 deposits as revised by #12968. Keys from the dealer
+(`charon create cluster --pq --dealer`) and from the PQ DKG come with their one-off records and precomputed round-1
+randomness, so a fresh key needs no override. The level-2 p2p ceremony and the Obol API endpoints are still stubs.
 
 ```mermaid
 flowchart LR
@@ -186,7 +188,7 @@ sequenceDiagram
 4. **Top up only an existing validator.** A top-up names only the key. Send one only once the validator is on the
    beacon chain, finalised, with the credentials you expect.
 
-Our tooling is to check step 1: `charon alpha test registration` (planned for EIP-8394) checks the message and all
+Our tooling checks step 1: `charon alpha test registration` checks the message and all
 three calls, reads the registry word, and simulates a preregistration of an unused key. It never sends anything.
 Step 4 is only advice for now: a top-up check against the validator's credentials is still to build.
 
@@ -225,7 +227,7 @@ What remains:
   - an expired binding could be resubmitted by anyone.
 
   Safe use needed a private relay, a finality wait and careful checks. EIP-8205 was declined for Hegota, and
-  consensus-specs #5869 (open) removes it. Charon's provisional EIP-8205 path is being removed rather than kept as a
+  consensus-specs #5869 (open) removes it. Charon's provisional EIP-8205 path was removed rather than kept as a
   legacy format: two formats competing for one sign-once leaf would be a trap.
 - **The original EIP-8394** (before #12968): a queue-based contract with a fee and a 1 ETH minimum. Deposits were
   signed over (chain, key, metadata, credentials), with 36 B keys, but there was no key registry, and the CL could
