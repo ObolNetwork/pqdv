@@ -223,8 +223,8 @@ What remains:
   - an expired binding could be resubmitted by anyone.
 
   Safe use needed a private relay, a finality wait and careful checks. EIP-8205 was declined for Hegota, and
-  consensus-specs #5869 (open) removes it. Charon's provisional EIP-8205 path is removed rather than kept as a legacy
-  format: two formats competing for one sign-once leaf would be a trap.
+  consensus-specs #5869 (open) removes it. Charon's provisional EIP-8205 path is being removed rather than kept as a
+  legacy format: two formats competing for one sign-once leaf would be a trap.
 - **The original EIP-8394** (before #12968): a queue-based contract with a fee and a 1 ETH minimum. Deposits were
   signed over (chain, key, metadata, credentials), with 36 B keys, but there was no key registry, and the CL could
   credit a signed deposit to an existing validator. A key holder who deposited first under other credentials turned

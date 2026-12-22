@@ -1,16 +1,12 @@
 # Signer interfaces for DV middlewares
 
 How a validator client (VC) and a remote signer could hold a share of a post-quantum distributed validator, with a DV
-middleware such as charon in front of them. Written 2026-12-15 for VC and remote-signer teams. It is a proposal: the
-parts that run today are listed in [§8](#8-status-and-open-questions).
+middleware such as charon in front of them. Written in December 2026 for VC and remote-signer teams. It is a proposal: the
+parts that run today are listed in [§8](#8-status-and-open-questions). The overview is in
+[`dv-architecture.md`](dv-architecture.md).
 
-Sizes are those of leanXMSS at leanVM `bindings-v0.24.0-beta.1`, the consensus-specs `pq-orbit` parameters: a 40 B
-public key and message, 20 B hash values and a 2,264 B signature. Some dated analyses in this repo quote earlier
-parameter sets. The formats are v0 and change freely until something runs on a public devnet.
-
-This doc replaces one idea from [`dv-architecture.md`](dv-architecture.md), where the VC signs with a local key of its
-own as an authorization. Here the VC (or its signer) holds a real threshold share and signs a partial. The rest of the
-architecture carries over.
+Sizes are those of 160-bit leanXMSS ([`pq-fork.md`](pq-fork.md#the-key)): a 40 B public key and message, 20 B hash
+values and a 2,264 B signature. The formats are v0 and change freely until something runs on a public devnet.
 
 ## TL;DR
 
@@ -232,20 +228,12 @@ gasper-v0 has its own, 0 to 255). Each kind has a **fixed leaf**:
 The signer's existing leaf record holds a root per used leaf, so the canonical one-offs need no ledger: a second
 signing of the same message is idempotent, and any other message at that leaf is refused.
 
-The deposit binding (EIP-8394 as ethereum/EIPs#12968 revises it, provisional) signs
-`keccak256(POP_DOMAIN ‖ chain_id ‖ contract ‖ XMSS key ‖ VRF root ‖ withdrawal credentials ‖ sweep threshold)`; the
-amount is not signed. The same signature serves a direct deposit and a preregistration, and the contract's key
-registry makes either one final: a used key can't be claimed again, and a preregistration never expires. See
-[`registration-and-deposits.md`](registration-and-deposits.md). So it is **signed once** by default:
-- sign at leaf 1 only for a key with no binding yet;
-- re-signing the identical binding is idempotent;
-- a different binding (another address, sweep threshold, chain or contract) is refused when the one-off record shows
-  leaf 1 used with another root;
-- a tool also refuses when the key's registry word on the EL isn't zero, which the record can't see (a check for
-  charon and other tooling);
-- an **optional re-bind** at a spare leaf (3 to 15) needs an explicit flag and is recorded in the one-off record. It
-  warns that any earlier signed binding stays valid: whoever holds it can claim the key with it first. So a re-bind
-  only helps if the earlier binding was never published.
+The deposit binding (EIP-8394 as revised by ethereum/EIPs#12968, provisional) is **signed once**: at leaf 1 only for
+a key with no binding yet, again only for the identical binding, and refused when the one-off record shows leaf 1
+used with another root. A tool also refuses when the key's registry word on the EL isn't zero, which the record
+can't see. An optional re-bind at a spare leaf (3 to 15) needs an explicit flag and warns that any earlier signed
+binding stays valid. Why a binding is permanent, and the no-deposit mode for keys without a destination, are in
+[`registration-and-deposits.md`](registration-and-deposits.md).
 
 One-offs are signed from one keystore copy with its own one-off partition record, possibly on an admin box; the duty
 partitions stay with the production signer, and each layout region is a separate guard partition. Always sign
@@ -255,16 +243,7 @@ duties never reach these leaves, and its typed duty calls never offer them.
 Anything that allows two messages at one fixed leaf, such as a caller-chosen exit epoch, breaks this and needs a leaf
 per message or a ledger.
 
-**Unbound keys.** A binding is permanent: a new binding needs a new key, a preregistration never expires, and the
-contract address is part of the message. So a key without a known destination should stay **unbound**, with no
-binding signed, rather than bound to a placeholder address. Cluster creation therefore needs a **no-deposit mode** for
-such keys: the key, its cache and its registration proof are made, but no binding. The binding is signed later, once
-the withdrawal credentials are chosen, and can then be sent as a preregistration that anyone funds later with the
-finalize call. Deposit tooling should read the key's registry word before funding, and fall back to finalize when it
-already holds this binding's digest.
-
-For a threshold key, these are signed in a short cluster ceremony like charon's proposer-config edit: a synchronous
-p2p session, with an optional asynchronous path through a coordination API.
+For a threshold key, one-offs are signed in a short cluster ceremony, or offline (§4.8).
 
 **Consolidations need no one-off.** A consolidating source is authorised by its own withdrawal address, registers no
 PQ material and needs no leanXMSS proof of possession, so it burns no leaf of the target's key (consensus-specs #5987,
@@ -272,7 +251,7 @@ EIP-8483 PR #12927). The one-off region caps nothing; the only fan-in limit is E
 
 ### 4.8 Cold and offline one-off signing (proposed)
 
-*Design, not built.* One-offs are often signed on machines that never run a duty signer, so the one-off ceremony has
+*Proposed; charon's first commands for it are on a development branch.* One-offs are often signed on machines that never run a duty signer, so the one-off ceremony has
 **one request and partial format with three transports**: a synchronous p2p ceremony over the cluster's
 authenticated connections, an asynchronous exchange through a coordination API (for charon, the Obol API), and files
 carried between cold machines. The transport grants nothing: each signer checks the request against its keystore,
@@ -281,19 +260,11 @@ its one-off record and the lock, and the combiner checks every partial and the f
 - **Request:** key, leaf, the exact binding, the quorum, ρ (below) and the leaf's public data (its cache record with
   an SSZ proof against the lock's cache root, and its authentication path), so no cold machine needs the cache. Each
   signer recomputes the signing root from the binding (§4.5).
-- **All shares on one cold machine:** one command signs with each share, each updating its own one-off record, and
-  combines locally (in charon: `charon deposit sign --offline --validator-private-keys ks0,ks1,ks2 --lock
-  cluster-lock.json --withdrawal-address 0x…`).
-- **Separate cold machines, one round trip:** a prepare step writes the request, each machine signs it offline and
-  writes its partial, and a combine step checks everything against the lock (`charon deposit prepare`, `deposit sign
-  --offline --request`, `deposit combine`). Online, `charon deposit sign` and `charon deposit fetch` produce the
-  EIP-8394 deposit binding over p2p or the Obol API. In charon these are `charon alpha pq deposit …`, and the EIP-8483
-  registration is `charon create registration`.
-- **Outputs** follow ethstaker-deposit-cli's file names and contents (`pq_registrations/pq_registration_data-<timestamp>.json`
-  for EIP-8483 registrations and consolidations, `deposits/deposit_data-<timestamp>.json` for EIP-8394 deposit
-  bindings with their deposit, preregister and finalize calldata), plus an EIP-8559 file per share covering the leaves
-  signed (§5.5). Signatures go in
-  as produced, with the leaf index little-endian.
+- **Transports:** all shares on one cold machine, a synchronous p2p ceremony, or an asynchronous exchange through the
+  Obol API or carried files. charon's commands (`charon alpha pq deposit …`, `charon create registration`) and their
+  ethstaker-deposit-cli-style output files are in
+  [`registration-and-deposits.md`](registration-and-deposits.md#signing-a-one-off-three-ways). Each tool also writes
+  an EIP-8559 file per share covering the leaves signed (§5.5).
 - **Secure by default:** signing requires each share's one-off record next to its keystore, matching the key and the
   chain (the chain check needs a field the record doesn't have yet), and refuses while a running duty signer holds the records directory (its single-writer lock). The one-off
   region is its own record partition, so a cold copy of the keystore and its one-off record is the normal way to
@@ -347,7 +318,7 @@ start.
 
 Leaf records move between signers as [EIP-8559](https://github.com/ethereum/EIPs/pull/12926) files (a draft): EIP-3076
 with `interchange_format_version` "6" and, per leanXMSS public key, `used_leaf_ranges` (inclusive `{first, last}`)
-beside `signed_blocks` and `signed_attestations`. It replaces the EIP-3076 extension this doc proposed earlier. The
+beside `signed_blocks` and `signed_attestations`. The
 windowed record of §5.1 stays the signer's internal format.
 
 - **Export** is safe though lossy: every leaf below each class's base, every used leaf of the window, every pending
@@ -417,13 +388,14 @@ option in the Prysm, Nimbus or Lodestar docs, which matters for a signer that ho
 ## 8. Status and open questions
 
 **Implemented** (experimental, no audit):
-- [tlxmss](https://github.com/ObolNetwork/tlxmss) (branch `leanvm-0.24`): the threshold keystore and cache, the
+- [tlxmss](https://github.com/ObolNetwork/tlxmss) (`main`, at leanVM `bindings-v0.24.0-beta.1`): the threshold keystore and cache, the
   cache's SSZ root, commitment proofs, a **signer-only open** that takes commitments by proof (`Signer::open_proved`,
   `tlxmss_signer_open_proved` in the C ABI), the leaf record per class, and the round-1 and round-2 steps.
 - charon (branch [`oisin/pqdv`](https://github.com/ObolNetwork/charon/tree/oisin/pqdv)): the key ceremony with the
   cache root in the lock, the selections endpoint with commitment proofs in its results, the `Eth-DV-Selections`
   header for attestations, partials through the submit endpoint, combining from public data only, and restart
-  fences. Attestations only, in an in-process cluster test; not yet wired to a real VC.
+  fences. Attestations only, in an in-process 3-of-4 readiness test over full epochs with a restart and an offline
+  node ([`dv-architecture.md`](dv-architecture.md#readiness)); not yet wired to a real VC.
 - `charon alpha validator config` for keystore VCs (charon main).
 
 **Proposed** (not built):
@@ -441,12 +413,10 @@ option in the Prysm, Nimbus or Lodestar docs, which matters for a signer that ho
 2. Should reserve and sign be batched over many keys in one call, or one call per key?
 3. Error codes in a response body: today's remote-signing API returns bare status codes.
 4. Who supplies the expected lock hash and origin at import: the request, or the signer's own config?
-5. The leaf-record interchange: EIP-8559, adopted (§5.5). Open: whether to propose an optional per-leaf root and a
-   note that DV shares share one public key upstream.
-6. Should a signer check decision evidence (the cluster's signed COMMITs) before round 2? That would stop even a
+5. Should a signer check decision evidence (the cluster's signed COMMITs) before round 2? That would stop even a
    faulty local charon from making it burn a leaf. Not specified yet.
-7. A header or a typed DV route for selections on busy nodes, where 4 KiB holds about 30 validators per slot.
-8. Could duty leaves get their ρ at key generation, as one-off leaves do? That drops round 1 from the duty path, but
+6. A header or a typed DV route for selections on busy nodes, where 4 KiB holds about 30 validators per slot.
+7. Could duty leaves get their ρ at key generation, as one-off leaves do? That drops round 1 from the duty path, but
    exposes every duty leaf's ρ long before its message. Not adopted.
 
 **Further reading:**

@@ -4,7 +4,7 @@ Source: Boneh, Bünz, Justin D., Litchev, Nazirkhanova, *PRAWNS: Threshold Hash-
 PRFs*, IACR ePrint 2026/2142 (received 2026-09-21, preprint, no venue, no code). Page numbers are the paper's.
 Related: Kondi & Kumar, *A Black-Box Impossibility Result for Threshold Signing …*, ePrint 2026/2194.
 
-Labels: **[P]** = stated in PRAWNS, **[KK]** = stated in Kondi–Kumar, **[us]** = our inference for Obol / leanSig.
+Labels: **[P]** = stated in PRAWNS, **[KK]** = stated in Kondi–Kumar, **[us]** = our inference for Obol / leanXMSS.
 
 ## 1. Construction
 
@@ -79,22 +79,22 @@ unstructured ones.
 
   QBFT agreement before signing adds a second layer.
 - **The per-node rule [P].** Never sign two messages for the same one-time key (Fig. 3). [us] That needs a durable
-  per-slot record (leanSpec PR #1204 is adding one for single signers). A node that loses its record counts toward `f`.
+  per-leaf record. A node that loses its record counts toward `f` (charon's answer is a restart fence,
+  [`dv-architecture.md`](dv-architecture.md#leaf-records-and-restarts)).
 - **Few-time schemes [P p. 4].** HORS/FORS need t > (wn + f)/(w+1) to keep w-time security. Not relevant to leanSig,
-  which is one-time per slot.
-- **leanSig encoding randomness [us].** leanSig grinds a randomizer ρ until the encoding hits the target sum, and
-  derives ρ from the *secret seed*. Two different ρ for the same slot give two cuts, which breaks one-time security.
-  - **Construction (suggested by EF researchers, Oct 2026):** ρ = H + i, where H = threshold-PRF(key, message),
-    computed with the same context-aware threshold PRF, and i is the smallest integer that makes the encoding valid.
-    Grinding is then public hashing; only H needs the secret.
-    - Nodes attach their H shares to QBFT commit messages, so it costs no extra round.
-    - It is unpredictable below threshold, deterministic per message, and has no last-revealer bias (unlike
-      commit-reveal).
-    - The paper discusses the same issue for eTCR encodings (Remark 4) and hypertree pruning (§3.4, p. 15).
-  - **The context should bind (slot, message, ρ).**
-  - **Status:** the leanXMSS threshold sketch derives the randomizer base from a threshold PRF in the same way, and
-    EIP-8450 makes randomizer derivation "not consensus-critical". Its security proof still assumes a seed-derived
-    ρ.
+  which is one-time per leaf.
+- **Encoding randomness [us].** leanXMSS grinds a randomizer until the encoding hits the target sum. Two different
+  randomizers at one leaf give two cuts, which breaks one-time security. So a threshold signer must fix the
+  randomness per leaf before any opening.
+  - **What tlxmss and charon do:** round 1 evaluates the threshold PRF at the leaf's randomness address, giving a
+    value ρ that is fixed per leaf and doesn't depend on the message. The key ceremony commits to it: a 20 B
+    commitment per leaf in the public cache, which every signer checks ρ against before round 2. Grinding from ρ
+    to a valid encoding is then public hashing.
+  - **Release is gated, not the value.** Each node's round-1 share rides on its QBFT COMMIT, so ρ forms only once the
+    cluster has locked the message. A leader who learnt ρ early could search for two messages with one encoding;
+    gating on COMMIT closes that.
+  - **One-off leaves** have fixed messages, so their ρ can be formed at key generation and stored with the cluster
+    files (proposed). Whether duty leaves could do the same is open.
 
 ## 3. Security model and gaps
 
@@ -123,13 +123,12 @@ unstructured ones.
   DKG protocol for hash-based signatures that is practical for modest values of n and t, say for a 20-out-of-30
   scheme." ([35] is *Dealing Haystack*, ePrint 2026/1804.)
 - **Hybrid idea (§3.4, p. 14), for XMSS-MT:** run an MPC to generate `cpk` per tree, "the MPC only needs to run once
-  every few hundred signatures". [us] Today's leanSig is a single tree, so this doesn't apply directly; with
-  [two-layer keys](two-layer-keys.md) it does, and it was our primary design (one MPC per ~3-day window) until the
-  spec chose single-layer keys with pruning.
-- **The paper gives no cost figures.** Ours are in [`dkg-and-mpc-costs.md`](dkg-and-mpc-costs.md).
+  every few hundred signatures". [us] leanXMSS is a single tree, so this doesn't apply directly. It was the basis of the
+  [two-layer keys](history/two-layer-keys.md) we argued for until the spec chose single-layer keys with pruning.
+- **The paper gives no cost figures.** Ours, measured, are in [`costs.md`](costs.md).
 
-**What a dealer-free DKG computes [us].** Per slot per key, inside MPC: shared chain starts, the 7 chain steps on
-each of 46 chains, and the masks. Then it opens the masked middle values and the tops. Leaves and the Merkle tree over
+**What a dealer-free DKG computes [us].** Per leaf, inside MPC: shared chain starts, the 3 chain steps on each of
+80 chains (`W = 4`), and the masks. Then it opens the masked middle values and the tops. Leaves and the Merkle tree over
 the tops are public, so they are computed in the clear.
 
 The two PRFs differ sharply here:
@@ -167,6 +166,9 @@ later operator changes dealer-free.
 
 ### 5.1 Our numbers: honest-majority and Minimmit-style corruption, leanSig encoding [us]
 
+*These use the October 2026 leanSig encoding and haven't been recomputed for 160-bit leanXMSS. The conclusion,
+that black-box key generation is ruled out at any n, doesn't depend on the parameters.*
+
 Kondi–Kumar's small-n table assumes all parties but one are corrupt, so the attack gets *easier* as n grows (> 2⁻¹⁶
 per try at 6 parties). Our model is Byzantine instead: a black-box DKG spreads chain-base queries across the nodes,
 so `f` colluders learn about `f/n` of each one-time key's chains. We computed exactly how likely a forgery is, for
@@ -192,20 +194,20 @@ one bit per bit of target selection, so it's an estimate.)
 
 Across a large operator's validators this becomes correlated slashing. So black-box DKGs are rejected at any n.
 
-**Related caveat (ρ).** If leanSig's encoding randomizer ρ were derived from public data, whoever picks the message
+**Related caveat (ρ).** If the encoding randomizer ρ were derived from public data, whoever picks the message
 (e.g. a Byzantine QBFT leader) could search for two messages with the same encoding. That is a birthday search over
 the roughly 2¹²⁸ valid encodings, so about 2⁶⁴ work by our estimate, and one honest signature would then cover both
-messages. The threshold-PRF construction (§2: ρ = threshold-PRF(key, message) + i) closes this. Nobody below
-threshold can predict ρ for a candidate message, so the offline search is impossible.
+messages. The threshold-PRF construction (§2: a per-leaf ρ released only inside the QBFT COMMIT) closes this. Nobody below
+threshold learns ρ before the message is locked, so the offline search is impossible.
 
 ## 6. Open problems (authors' list, §6) and ours
 
 | Item | Owner | Matters for Obol because |
 |---|---|---|
-| Efficient DKG | authors, us | cost model in `dkg-and-mpc-costs.md` |
+| Efficient DKG | authors, us | measured costs in [`costs.md`](costs.md) |
 | Adaptive security for `F_lat` | authors | `F_lat` is the only variant with key-preserving resharing |
 | Changing n/t, proactive refresh | authors (asserted standard for `F_lat`) | operator changes (charon cluster edits) |
 | Robustness / identifiable abort | authors, us | a Byzantine node can stall combining |
 | Silent setup | authors | not needed for DVs |
-| XMSS-level proof with leanSig's target-sum encoding and ρ handling | us, leanSig team | correctness of the whole stack |
-| Two-layer validator keys (or rotation) in lean consensus | Ethereum | turns one huge DKG into a small one-off plus per-window jobs ([two-layer-keys.md](two-layer-keys.md)) |
+| XMSS-level proof with leanXMSS's target-sum encoding and ρ handling | us, leanXMSS team | correctness of the whole stack |
+| Key rotation in lean consensus | Ethereum | a new key without a new validator, when leaves run low or operators change |

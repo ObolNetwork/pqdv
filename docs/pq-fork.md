@@ -1,0 +1,99 @@
+# The post-quantum fork, read for distributed validators
+
+*December 2026. Written against consensus-specs `master` (`specs/izar`) and the `pq-orbit` branch
+(`specs/_features/pq`), EIP-8483, and leanXMSS as in [lean-xmss](https://github.com/ethereum/lean-xmss) and leanVM
+`bindings-v0.25.0` and later. All of these are drafts.*
+
+## The fork
+
+**Izar** is the agreed post-quantum base fork. It replaces BLS with leanXMSS for every validator message. **pq-orbit**
+(EIP-8558) is a variant built on Izar, and the one we expect to ship first.
+
+| | Izar | pq-orbit, on Izar |
+|---|---|---|
+| Signature | leanXMSS, 2,264 B | the same |
+| Attestations | carry no signature yet: an Izar attestation's signature isn't verified, and a field to prove the attesters' signatures is a TODO | each attestation carries every participant's signature (`XMSSSignatures`); no aggregation |
+| Attesters | every validator, each epoch | a capped set of 8,192 per epoch: a **core** of 7,168 ranked by balance, and an **orbit** of 1,024 drawn from the rest |
+| Lookahead | as today | the attesting set of epoch E + 1 is fixed at the start of E |
+| Aggregation, sync committees | aggregation topic removed; sync committees removed | none |
+| RANDAO | a VRF secret plus its Merkle branch, from a registered VRF tree of depth 32 | the same |
+| Maximum effective balance | 8,192 ETH | the same |
+| PTC | 32 members | the same |
+
+There is no leanVM signature aggregation in either. The `pq` branch, which keeps Gasper and proves signatures with
+leanVM, and decoupled consensus (`pq-dc`) are later or alternative targets. Their earlier analysis is in
+[`history/pq-branch-2026-11.md`](history/pq-branch-2026-11.md).
+
+## The key
+
+One single-layer **leanXMSS** key per validator: a Merkle tree of height 32 over one-time WOTS+C keys.
+
+| Item | Value |
+|---|---|
+| Parameters | `N = 20` (160-bit), `V = 80` chains, `W = 4`, target sum 160, `H = 32` |
+| Public key | 40 B: `P ‖ root`, the 20 B public parameter then the 20 B Merkle root |
+| Signature | 2,264 B: `e ‖ R ‖ 80 chain values ‖ 32 siblings`, where `e` is the leaf index, 4 B big-endian |
+| Message | 40 B: the 32 B SSZ signing root and 8 zero bytes (Izar's `compute_signing_root`) |
+| Context | `leanXMSS:160-v1` and 3 zero bytes |
+
+tlxmss and charon are still pinned to leanVM `bindings-v0.24.0-beta.1`, which has the same sizes but the older byte
+order (`root ‖ P`, a little-endian index). They move to the newer format with the first pq-orbit devnet that pins it.
+
+Two properties make the key work for DVs:
+- **Any leaf verifies, and the signer chooses which.** The verifier reads the leaf index from the signature. The
+  validator guide leaves leaf allocation to clients, so a DV spends one leaf per signature it actually makes.
+- **Pruned keys.** A key can be built over just the leaves it will use, with public surrogates for the rest of the
+  tree (lean-xmss `keygen_range`). A DV builds a few hundred thousand leaves for three years, not 2³².
+
+Our layouts, `gasper-v0` and `orbit-v0`, place a validator's duties on leaves deterministically
+([`dv-architecture.md`](dv-architecture.md#leaf-layouts)).
+
+## The VRF tree
+
+Each validator registers a 40 B VRF root next to its key. RANDAO reveals open one secret of that tree with its Merkle
+branch, and there are no selection proofs. Every VRF leaf hashes a secret, so a threshold-built tree would cost MPC
+per leaf. Instead a cluster's operators draw a VRF seed together and each builds the tree in the clear. Any one
+operator can then predict the validator's reveals, as a solo staker can its own. That gives up a threshold property
+but costs no safety.
+
+## Registration and the fork
+
+- **EIP-8483, in Heze.** An existing validator registers 80 B of `pq_data` (the XMSS key and the VRF root) from its
+  **withdrawal address**, with a leanXMSS proof of possession, at leaf 0 by convention. A validator can instead
+  register a **consolidation** into a target that has registered itself; that entry carries no PQ material and no
+  signature.
+- **Finality decides.** A registration counts only once finalised: it has to be written by the first slot of epoch
+  `IZAR_FORK_EPOCH − 2`, or earlier if finality lags. A registration can be overwritten until then.
+- **Unregistered validators are exited at the fork.** They get a key derived from their BLS key that nobody can sign
+  with, exit at the fork epoch and become withdrawable 2¹⁴ epochs later.
+- **Consolidation at the fork.** A registered consolidation folds its source into its target at the fork, if the source
+  has activated. Validators that share a withdrawal address can therefore run one key ceremony between them.
+
+For a DV this has a deadline: a key ceremony takes hours, and the cluster's keys must be registered, through the stake
+owner's withdrawal address, before the fork. New validators after the fork deposit with a signed message; we assume
+EIP-8394 as revised by ethereum/EIPs#12968. Both flows are in
+[`registration-and-deposits.md`](registration-and-deposits.md).
+
+## What's settled, and what's still open
+
+Settled in the specs, and what we asked for:
+- signer-chosen leaves, so a DV allocates leaves densely;
+- pruned keys;
+- one key for all duties, with a classic hash (Keccak) and the standard signature format;
+- consolidations that need no proof of possession and burn no leaf of the target (consensus-specs #5987);
+- a leaf-record interchange that fits threshold signers: EIP-8559 carries used-leaf ranges, and we use it.
+
+Still open:
+- **A path to a new key.** A single-layer key's leaves are built before it registers. When they run low, or its
+  operators change, the only route today is a new validator plus a consolidation. A cheap rotation would help every
+  staker.
+- **Leaf-protection rules that read naturally for threshold signers.** The leaf is agreed by the cluster's consensus,
+  each operator records it before releasing its share, and a pruned key's bound is its own range, not 2³².
+- **An ERC for the DV leaf allocation,** so validator clients can hold their own shares in a DV. The share keystore is a
+  draft, [ObolNetwork/ERCs#1](https://github.com/ObolNetwork/ERCs/pull/1).
+- **The fork's cadence.** How often a validator signs, and how big its stake can be, decide how many leaves a cluster
+  builds. pq-orbit's capped set and 8,192 ETH maximum keep that small. A faster finality cadence multiplies it; the
+  analysis is in [`history/asks-and-cadence-2026-12.md`](history/asks-and-cadence-2026-12.md).
+
+**DVs help a capped attester set stay decentralised.** A capped set rewards consolidation. DVs let smaller holders
+pool stake into core-sized validators while the key stays split across independent operators.

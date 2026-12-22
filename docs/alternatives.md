@@ -7,7 +7,7 @@ duty or a failed key generation, never a key compromise or a forgeable validator
 
 | Helper | Sees secrets? | Failure mode | Verdict |
 |---|---|---|---|
-| Host or CDN for the public combiner table | no (public) | serves bad or no data, so signatures fail to verify | ✓ liveness only. Commit to the table's hash at key generation so tampering is detectable |
+| Host or CDN for the public combiner table | no (public) | serves bad or no data, so signatures fail to verify | ✓ liveness only. every operator signs the cache's digest and SSZ root in the cluster lock, so tampering is detectable |
 | Network relays | no | drops messages | ✓ liveness only |
 | Untrusted FHE evaluator (keys threshold-shared in the cluster) | no (ciphertexts only) | wrong output, so the key or table is broken | ✓ liveness only, *if* the FHE decryption key stays with the cluster (§3) |
 | PRAWNS dealer | yes (master key) | can forge anything until it erases | ✗ safety |
@@ -20,8 +20,8 @@ duty or a failed key generation, never a key compromise or a forgeable validator
 - **Fastest path to a working prototype.** One machine generates the key, the shares and the public table, then
   erases. Compute is minutes per validator-year in plaintext.
 - **Not a production answer.** Safety would rest on enclave integrity, attestation and erasure.
-- **Windows limit the damage.** With two-layer keys (a superseded design; the spec chose single-layer pruned keys), a prototype-era dealer only ever sees the windows it built; a
-  later move to MPC key generation takes over from the next window (and the top layer can be re-generated).
+- **A dealer sees the whole key.** With single-layer keys, a dealer-made key stays dealer-made for its life; moving
+  to MPC key generation means a new key.
 
 ## 3. FHE: an untrusted evaluator instead of a dealer
 
@@ -39,7 +39,8 @@ decrypting a few hundred random slots and discarding them (they become unusable)
 - **≥ t nodes collude:** the same assumption as the cluster itself.
 - **FHE scheme broken:** a lattice-assumption failure, the same family as ML-KEM/ML-DSA.
 
-**Cost decides it.** The work to hide is everything the dealer does on secret data, which is essentially all the
+**Cost decides it.** These estimates date from October 2026, when the hash was expected to be BLAKE2s or Poseidon.
+leanXMSS now uses Keccak, a Boolean hash like BLAKE2s, so the BLAKE2s case applies. The work to hide is everything the dealer does on secret data, which is essentially all the
 chain hashing:
 - **BLAKE2s (expected):** about 4.6 × 10⁹ compressions, or roughly 10¹⁴ binary gates, per validator-year. That's
   about 15 CPU-minutes in the clear. Under FHE (gate bootstrapping, or bit-sliced BGV), our rough estimate is **months
@@ -49,14 +50,14 @@ chain hashing:
   word per ciphertext across ~32k chains avoids rotations. That's still about 10⁷ bootstraps per validator-year,
   roughly weeks to months of GPU time at 0.1–1 s per bootstrap. Highly uncertain; needs a benchmark.
 
-**Verdict.** Under BLAKE, prefer the Boolean MPC key generation. FHE becomes interesting only if Ethereum keeps an
+**Verdict.** With a Boolean hash (Keccak), prefer the Boolean MPC key generation. FHE becomes interesting only if Ethereum keeps an
 arithmetic-friendly hash. Then a 1–2 week spike measuring amortised Poseidon-16 over KoalaBear in multiparty BGV/BFV
 on one GPU settles it. A third-party FHE provider is acceptable for *evaluation* only, with decryption keys held by
 the cluster.
 
 ## 4. Stoffel MPC (stoffelmpc.com)
 
-**What it is.** Stoffel Labs, founded 2025, about $1.6M pre-seed. An Apache-2.0 Rust reimplementation of
+**What it is.** An Apache-2.0 Rust reimplementation of
 HoneyBadgerMPC (Lu et al., ePrint 2019/883), plus a DSL, a VM, SDKs and a QUIC networking crate.
 - Version v0.1.x; about 230 commits on the MPC crate.
 - An external audit is in progress, with findings numbered up to ~278, some high severity. No report is published yet.
@@ -84,40 +85,19 @@ HoneyBadgerMPC (Lu et al., ePrint 2019/883), plus a DSL, a VM, SDKs and a QUIC n
 Bünz, Rothblum, Wang: a hash-based SNARK for batches of standard Boolean hashes. It proves 82k BLAKE3 compressions
 per second on one M4 Max core (under 250× native), and covers hash chains and Merkle paths.
 
-**Why it matters to us.** It explains Ethereum's drift from zk-friendly hashes (Poseidon2 → Poseidon1 → BLAKE):
+**Why it matters to us.** It explains Ethereum's drift from zk-friendly hashes towards classic ones (leanXMSS now uses Keccak):
 aggregation can prove classic hashes efficiently. That pushes our key generation into Boolean MPC.
 
 **What it doesn't do.** Proving isn't hiding, so it doesn't make hashing secrets in MPC or FHE cheaper. Its one
 plausible use for us is making an evaluator's *public* outputs checkable. That can't remove the safety problem of a
 helper that sees the secrets.
 
-## 6. Project Eleven: Strongpoint MPC and SPHINCS-G (announced, not yet public)
+## 6. Project Eleven: Strongpoint MPC
 
-**What's claimed.** These are Project Eleven's own claims, from dated posts; we haven't seen code or a paper.
-- *[Introducing Strongpoint MPC](https://research.projecteleven.com/articles/introducing-strongpoint-mpc)*
-  (12 November 2026):
-  - dealerless threshold signing for hash-based signatures, starting with leanSPHINCS and leanXMSS;
-  - a full threshold signature in under a second, depending on the setup;
-  - it ships inside their Strongpoint custody product, with papers to follow.
-- *[SPHINCS-G benchmarks](https://research.projecteleven.com/articles/sphincs-g-benchmarks)* (16 November 2026):
-  - SPHINCS-G is their SPHINCS+ signing variant, with WOTS+C and 16-byte hashes;
-  - a **2-of-3** benchmark across three servers, about 1 ms apart, signs in 0.53–0.81 s;
-  - the paper is still to come.
-
-**Status, 24 November 2026.** There's no repository, package or paper. Their GitHub organization (`p-11`) has no MPC or
-SPHINCS-G code.
-
-**Why it matters to us.** Dealerless threshold leanXMSS is exactly our problem, and theirs is the first announced
-implementation.
-- **What to compare** once it's public:
-  - whether they sign by MPC per signature or precompute like PRAWNS;
-  - what their key generation costs per leaf;
-  - how they handle leaf state and resharing;
-  - whether their threshold scheme generalizes past 2-of-3.
-- **Licensing.** It is a commercial custody product, so the licence matters as much as the cryptography.
-- **Our plan.** We're exploring building on the Strongpoint MPC library for production DVs once it's available. Our own
-  threshold leanXMSS library, tlxmss, is an experimental research implementation that we intend to open source; for
-  production we may adopt Strongpoint MPC or another implementation instead.
+Project Eleven has announced
+[Strongpoint MPC](https://research.projecteleven.com/articles/introducing-strongpoint-mpc), dealerless threshold
+signing for hash-based signatures. Strongpoint MPC exists, and we're exploring it. Our own library, tlxmss, is an
+experimental research implementation; production DVs may use Strongpoint MPC or another implementation instead.
 
 ## 7. Silence Laboratories: pre-signing under MPC
 
@@ -135,7 +115,7 @@ implementation.
 **Why it matters to us.**
 - It's the same shape as PRAWNS: do the heavy MPC up front, and reveal on the message.
 - The threshold-PRF approach we use avoids hashing inside garbled circuits. Our measured 3-of-4 key generation
-  amortises to roughly 9 ms per leaf when batched: a 312k-leaf key in about 46 minutes at 1 Gbps. The figures aren't
+  is batched and upload-bound: a 312k-leaf key takes about an hour at 1 Gbps. The figures aren't
   directly comparable until their protocol details and hardware are published.
 - They name throughput with only two of three signers active as open work. Our 3-of-4 profile is designed to sign
   with one operator down.

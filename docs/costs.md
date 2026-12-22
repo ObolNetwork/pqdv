@@ -1,20 +1,97 @@
-# A dealerless threshold leanXMSS DKG, measured (early results, December 2026)
+# Costs: key generation, storage and memory
 
-*Update, 15 December 2026: leanXMSS moved again, to 160-bit security (20-byte hashes, 80 chains, 2,264 B signatures;
-leanVM `bindings-v0.24.0-beta.1`). Measured 3-of-4 traffic is 1.42 MB per leaf per operator, 1.11× the 144-bit figure.
-A devnet-length key (16,712 leaves) is about 23.8 GB.*
+*December 2026, at 160-bit leanXMSS. Figures are per validator key, per operator, from
+[tlxmss](https://github.com/ObolNetwork/tlxmss) as it stands. Where we haven't measured something, we say so.*
 
-*Update, 14 December 2026: leanXMSS moved to 144-bit security (18-byte hashes, 72 chains, 1,894 B signatures). The
-measurements below are at the earlier parameters. Re-measured at 3-of-4, a leaf now costs 1,280,614 B of traffic per
-operator against 1,110,804 B, 1.15× more, so scale the traffic and time figures here by about 1.15.*
+A DV's costs are in key generation. Signing is cheap: no secret is hashed at signing time
+([`dv-architecture.md`](dv-architecture.md)). Without a trusted dealer, every hash chain behind a key has to be
+computed on secret data inside MPC. There's no shortcut: hashing secrets in the clear provably leaks enough for a
+minority to forge ([`prawns.md`](prawns.md#5-kondikumar-why-the-hashing-must-be-inside-mpc)).
 
-We ported han0110/threshold-lean-xmss to the single-layer leanXMSS of the consensus-specs `pq` branch: one tree of height
-32, 64 chains, 1,556 B signatures. Then we measured its DKG. The port is [ObolNetwork/tlxmss](https://github.com/ObolNetwork/tlxmss), an experimental
-open-source library. These are early numbers
-from one machine, to calibrate the cost model in [economics](economics.md) and [dv-architecture](dv-architecture.md).
-They aren't a product benchmark.
+## Key generation
 
-## What runs
+**Measured at 3-of-4: 1.42 MB of traffic per leaf per operator.** Cost is linear in the leaves, wherever they sit in
+the tree, so a key's cost is its layout's leaf count times 1.42 MB:
+
+| Key | Leaves | Traffic per operator | Public cache (4,820 B per leaf) |
+|---|---:|---:|---:|
+| 8-week devnet key, `orbit-v0` | 16,712 | ~24 GB | 80.6 MB |
+| 3 years, attestations only | ≈246,560 | ~350 GB | ≈1.19 GB |
+| 3 years, `gasper-v0` with all duty classes | 312,336 | ~440 GB | 1.51 GB |
+| 3 years, `orbit-v0` with all duty classes | ≈328,096 (from the layout rules, not yet generated) | ~470 GB | ≈1.58 GB |
+
+Time is set by upload, unless round trips are slow. A 3-year key takes about 2 hours per operator at 500 Mbps; a
+3-of-4 cluster makes 3 years of keys for 150 validators in about 12 days at 500 Mbps:
+
+![How long a DV takes to make 3 years of keys](fig/keygen-time.svg)
+
+- **Egress.** At marginal rates of ~$0.01/GB on a metered VPS and ~$0.09/GB at a big cloud provider, a 3-year key's
+  ~440 GB costs ~$4 or ~$40 per operator, and 150 keys ~$670 or ~$6,000.
+- **Round trips.** At real cluster RTTs, round trips rather than bandwidth can set the pace; enough batches in flight
+  hide them until compute is the limit (measurements below).
+- **A ceremony has a deadline.** Validators that aren't registered by the fork are exited, and a ceremony runs for hours
+  ([`pq-fork.md`](pq-fork.md#registration-and-the-fork)).
+- **What sets the leaf count** is the fork: how often a validator signs, and how large its stake can be. pq-orbit's
+  capped attester set and 8,192 ETH maximum keep it small; faster finality would multiply it
+  ([`history/asks-and-cadence-2026-12.md`](history/asks-and-cadence-2026-12.md)).
+
+## Who holds what
+
+```mermaid
+flowchart LR
+  subgraph op[One operator]
+    VC[VC + signer<br/>share, leaf record,<br/>commitments by proof]
+    C[charon<br/>public cache on disk,<br/>tree levels in RAM]
+  end
+  C -- commitment + SSZ proof<br/>per leaf, an epoch ahead --> VC
+  VC -- partial signatures --> C
+```
+
+| Item | Size per 3-year key | Held by | Where |
+|---|---|---|---|
+| Secret share | ~0.3 KB | signer | encrypted keystore |
+| Leaf records | ~14 KB (2,754 B per partition) | signer | disk, synced before each disclosure; moved between signers as EIP-8559 files |
+| One-off ρ, made at key generation (proposed) | 320 B (20 B for each of 16 one-off leaves) | every operator | with the cluster files |
+| Commitments a signer has asked for | 20 B each, plus a 660 B proof to check | signer | memory |
+| Public cache rows | 4,820 B per leaf (~1.5 GB) | charon | **disk**, read per signature |
+| Merkle levels of the key's tree | ~12.5 MB (about 2 × 20 B per leaf) | charon | memory today |
+| Commitments from the verified scan | ~6.2 MB (20 B per leaf) | charon | memory |
+| SSZ tree for serving commitment proofs | ~10 MB (32 B per leaf) | charon | memory today |
+
+A validator client with a signer never needs the cache. It takes each leaf's 20-byte commitment with an SSZ proof
+against a root that every operator signed at key generation.
+
+**Memory today.** charon keeps about **29 MB per loaded key**: the tree levels, the commitments and the proof tree.
+That's about 2.9 GB for 100 keys. Only keys with live validators need to be loaded.
+
+**The access pattern is sequential and known ahead.** Attestation leaves are indexed by epoch, so a key moves through
+its cache in order, one 4.8 KB record per epoch, and the leaf for epoch E + 1 is fixed during E. A read-ahead an epoch
+early hides storage latency, which makes a networked volume workable. The cache is public and authenticated, so a
+misbehaving store can only cost liveness.
+
+**Planned:**
+
+| Change | Effect | Status |
+|---|---|---|
+| Read-ahead of the next epoch's records | hides disk or network latency | planned, small |
+| Tree levels and the SSZ proof tree on disk, memory-mapped | RAM per key from ~29 MB to ~6 MB, or KBs with the commitments on disk too | planned |
+| Derived levels cached under a digest of their inputs | a restart skips the full scan and tree rebuild | planned |
+| Pruning records behind the current epoch | the cache shrinks over the key's life | planned |
+| Shorter key lifetimes for small validators | cache and key generation scale with lifetime | available: lifetime is a layout parameter |
+| Cache replication between a cluster's peers | a lost disk or a new machine fetches leaf ranges from each peer in parallel, each checked against the cache's SSZ root | proposed |
+
+## Measurements
+
+The runs below are from early December 2026, mostly at the parameters of the time: 64 chains and 1,556 B signatures
+(the 3-of-4 runs at 1,110,804 B per leaf). Per-leaf traffic grew with the parameters: 1.28 MB at 144-bit (72 chains)
+and **1.42 MB at 160-bit** (80 chains), re-measured at 3-of-4. Scale the traffic and upload-bound times below by about
+1.28 to 160-bit. The ratios, scaling and latency behaviour carry over. Raw data is in
+[`data/dkg-bench`](../data/dkg-bench).
+
+We ported han0110/threshold-lean-xmss to single-layer leanXMSS: [tlxmss](https://github.com/ObolNetwork/tlxmss), an
+experimental open-source library. These are numbers from one machine, not a product benchmark.
+
+### What ran
 
 - **2-of-3, 3-of-5 and 3-of-4 clusters with no dealer** (3-of-4 since 12-07: see [3-of-4](#3-of-4)):
   - key generation is an MPC with only symmetric primitives (CDI05 replicated sharing plus a Keccak circuit);
@@ -27,12 +104,12 @@ They aren't a product benchmark.
 - **A shared VRF:** the operators draw a VRF seed together. They all know it, no single operator chooses it, and its
   tree needs no MPC. Its root is checked with py-lean-pq.
 - **A pre-registration demo:**
-  - a DKG, then the proof of possession at leaf 0, the preregistration at leaf 1 and pre-signed exits at the leaves
-    after it;
+  - a DKG, then the proof of possession at leaf 0, the preregistration (then EIP-8205) at leaf 1 and pre-signed exits
+    at the leaves after it;
   - the preregistration signs over the cluster's VRF root;
   - the proof-of-possession and exit messages are provisional, because the spec doesn't define them yet.
 
-## Method
+### Method
 
 [`data/dkg-bench`](../data/dkg-bench) has every run as CSV. Each run:
 - starts 3 operators on one host (12 vCPUs, 31 GB);
@@ -44,7 +121,7 @@ Bandwidth and latency are emulated in the transport. Each operator gets one uplo
 the RTT of delay on each frame. At 100 Mbps, a 1,024-leaf DKG took 73.1 s, against 72.4 s predicted from the bytes it
 sent.
 
-## Results
+### Results
 
 ![DKG cost against key size](fig/dkg-scaling.svg)
 
@@ -102,7 +179,7 @@ per-leaf compute.
 With more RAM, more batches in flight would bring the 35 ms case toward the upload floor. 150 such keys take ~6 days
 at 1 Gbps, against ~32 days at 100 Mbps.
 
-## 3-of-4
+### 3-of-4
 
 3-of-4 is the BFT shape charon runs, and the first one where n ≠ 2t − 1.
 - **Two sharings.** Signing keeps its 3-of-4 replicated sharing: six two-member terms, each held by two operators.
@@ -130,7 +207,7 @@ That is 1.26× 2-of-3 and within 0.24% of our traffic model (1,108,206 B), so a 
 operator. The model replaces pqdv's earlier formula, which was exact only for n = 2t − 1 and understated 3-of-4 at its
 low end. Data: [`data/dkg-bench/3of4.csv`](../data/dkg-bench/3of4.csv).
 
-## Signing in a slot: the charon spike
+### Signing in a slot: the charon spike
 
 **How far the proof of concept is (December 2026).** All of it is local, on our fork; none of it runs on a public chain
 yet.
@@ -159,7 +236,7 @@ measured QBFT and signing times (3-of-4, emulated links).
 | 140 ms | ~304 ms | ~423 ms | ~353 ms |
 
 **Is it worrying? No, for attestations.**
-- **The window is 1.8 s.** Attestations are due at 3.0 s and pq-devnet aggregators stop collecting at 4.8 s. Even at
+- **The window is 1.8 s** on the `pq` branch's timing. Attestations are due at 3.0 s and pq-devnet aggregators stop collecting at 4.8 s. Even at
   140 ms RTT a PQ DV is done in ~0.35–0.42 s.
 - **PQ signing costs about one extra network hop over BLS.** BLS needs one partial-signature exchange after agreement.
   PRAWNS needs one too, once round 1 rides on the QBFT COMMIT, plus ~50 ms of compute.
@@ -172,15 +249,17 @@ measured QBFT and signing times (3-of-4, emulated links).
 - **Not yet measured:**
   - real validator clients and beacon nodes;
   - proposals (block plus payload envelope, both on the hot path);
-  - many validators per node;
-  - the aggregator's STARK proving after 4.8 s, which is the aggregator's budget, not the DV's.
+  - many validators per node.
 
-## Caveats
+  The in-process readiness test since then covers many validators, restarts and an offline node
+  ([`dv-architecture.md`](dv-architecture.md#readiness)).
+
+### Caveats
 
 - **5-of-7 and 5-of-6 aren't supported yet.** With 3 corrupt of 7 (or 2 of 6), one signing term's holders can all be
   corrupt and feed the MPC a wrong value, which breaks the key's integrity at the leaves they pick. A PQ threshold key
   can be forged by 2 (3-of-4), 3 (5-of-7) or 2 (5-of-6) compromised operators, through the DKG's honest-majority bound
-  or through equivocation at one leaf (see [dv-architecture](dv-architecture.md)).
+  or through equivocation at one leaf (see [`dv-architecture.md`](dv-architecture.md#cluster-shapes-and-security)).
 - **No resume.** A failed ceremony restarts from the beginning. Building a key as smaller ceremonies, each restartable
   on its own, would bound the loss.
 - **The vote isn't on a true broadcast.** The unanimous vote at the end of a ceremony runs over point-to-point

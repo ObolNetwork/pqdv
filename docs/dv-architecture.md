@@ -1,0 +1,144 @@
+# How a post-quantum DV runs
+
+*December 2026. Describes charon's experimental branch
+[`oisin/pqdv`](https://github.com/ObolNetwork/charon/tree/oisin/pqdv) and
+[tlxmss](https://github.com/ObolNetwork/tlxmss), for pq-orbit. Formats are v0 and change freely until something runs
+on a public devnet. The call-by-call interface for validator clients and remote signers is in
+[`signer-api.md`](signer-api.md).*
+
+## Roles
+
+| | Holds | Does |
+|---|---|---|
+| **Validator client (VC) or its signer** | one key share, the leaf record, slashing protection | posts round-1 shares, checks every commitment by proof, records each leaf before it opens it, signs partials |
+| **charon** | the cluster lock, the public cache, round-1 shares in memory while a duty is in flight | agrees duty data in QBFT, allocates leaves, combines partials from public data, verifies and publishes |
+| **Beacon node** | nothing new | serves duties and receives a standard leanXMSS signature |
+
+**charon is a public-data combiner.** It opens the public cache and the keystore's clear fields, never a password or a
+share. A compromised charon can cost its operator duties. It can't extract a share or make the cluster sign two
+messages at one leaf, because the other operators' leaf records and QBFT stop that.
+
+## Signing: PRAWNS in two steps
+
+Threshold signing uses the hash-only instantiation of PRAWNS[^prawns] ([`prawns.md`](prawns.md)). The key ceremony
+computes every hash-chain value jointly and publishes each one masked by a threshold PRF. That masked table, with a
+20 B commitment to each leaf's randomness, is the **public cache**: 4,820 B per leaf, identical at every operator.
+Signing then hashes no secret:
+
+1. **Round 1: randomness.** At slot 20 of epoch E, each VC posts its round-1 shares for E + 1's duties, one per QBFT
+   round 0..K and quorum: 240 B per attestation at 3-of-4 with K = 3. The shares ride on charon's QBFT **COMMIT**
+   messages, so the combined randomness ρ forms only once the cluster has locked the duty data. charon checks ρ
+   against the leaf's commitment. If a quorum committed without enough shares, a post-decision round 0 covers it, and
+   only a node holding the decision certificate releases.
+2. **Round 2: opening.** The VC fetches the duty data. An `Eth-DV-Selections` header carries the signing root, the
+   leaf, ρ and the quorums. The VC checks ρ, records the leaf durably, and submits a partial through the usual submit
+   endpoint. charon combines a complete quorum from the public cache, verifies the result and publishes a standard
+   2,264 B signature, which the unmodified verifier accepts.
+
+PRAWNS needs `t > (n + f)/2`, which charon's `t = ceil(2n/3)` meets at BFT `f`.
+
+![Critical path of a PQ attestation duty](fig/pq-round1-critical-path.svg)
+
+**Round 1 stays on COMMIT.** The alternative carries the VC's round-1 shares as a request header on
+`GET attestation_data`, with charon exchanging them after the decision. It needs no epoch-ahead POST and no state
+between epochs, which is simpler for VC teams, and ρ forms only after the decision. But since Gloas charon starts
+attester consensus at slot start and usually decides around 1 s, before VCs ask at about 3 s. On COMMIT, ρ is ready
+with the decision. In headers, the extra exchange starts only with the VC's fetch, and publishing lands about
+0.4–0.7 s later. charon can serve both, since the round-0 exchange already exists, and the first devnet trial measures
+both on the same duties.
+
+## The VC never holds the cache
+
+A signer must check ρ against the leaf's 20 B commitment before round 2. The full cache is ~81 MB for an eight-week
+devnet key and ~1.5 GB for three years, which no VC should carry. So:
+- at the key ceremony, every operator validates the full cache and signs its SHA-256 and SSZ `hash_tree_root` in the
+  cluster lock;
+- in its reply to the round-1 POST, charon returns each leaf's commitment with an SSZ proof against that root: 532 B
+  for an eight-week key, 660 B for three years;
+- the VC checks the proof against the root pinned from the signed lock, then keeps that commitment fixed for the leaf.
+
+There is no mode where a signer trusts charon's commitment unchecked: trusting charon's decided data doesn't give it
+authority to choose which chain positions a share opens. A signer that can hold the whole cache, such as a TEE, may
+verify it once and seal the commitments instead.
+
+## Leaf layouts
+
+Each leaf signs once, so every operator must place duties on leaves the same way. A layout does that
+deterministically (tlxmss `src/layout.rs`, charon `eth2util/dvlayout`):
+
+| Leaves | `gasper-v0` (the `pq` branch) | `orbit-v0` (pq-orbit) |
+|---|---|---|
+| 0 | proof of possession (EIP-8483) | the same |
+| 1 | deposit binding (EIP-8394 as revised) | the same |
+| 2 | voluntary exit | the same |
+| 3 and up | spare one-offs, to 255 | spare one-offs, to 15 |
+| 2²⁴ + (e − e₀) | the attestation of epoch e | the same, for core and orbit keys alike |
+| 2³⁰ + class × 2¹⁶ | proposer, proposer preferences, PTC, aggregates | proposer, proposer preferences, PTC; no aggregates |
+
+- **One-offs have fixed leaves.** The proof of possession and the exit are canonical messages, so re-signing is
+  idempotent. The deposit binding is signed once. Spare leaves take only an explicit re-bind. Details are in
+  [`registration-and-deposits.md`](registration-and-deposits.md#fixed-one-off-leaves).
+- **Every orbit-v0 key gets the epoch-indexed attestation window,** and signs an epoch's leaf only when selected. A
+  counter sized for expected orbit draws has about even odds of running out over a key's life, and breaks under
+  promotion and demotion. We pay for unused epochs instead.
+- **Rare duties take leaves from a counter** per class that the operators agree in consensus. Planned classes
+  (proposer, PTC) come from the lookahead; just-in-time ones (proposer preferences) in QBFT's order.
+- **Sizes.** Class sizes scale with the key's lifetime: 2¹⁴ leaves per class for 3 years, 1,024 for the 12,600-epoch
+  devnet lifetime. A devnet `orbit-v0` key is 16,712 leaves, a 3-year `gasper-v0` key 312,336. Costs are in
+  [`costs.md`](costs.md).
+
+## Leaf records and restarts
+
+- **The signer keeps one record per leaf class:** a base, a window of 64 leaves above it with the root signed at each,
+  and the last (leaf, root). A used leaf can be re-opened only for its own root. The record is written and synced
+  before any share leaves.
+- **Records move between signers as EIP-8559 files**[^eip8559]: EIP-3076 plus `used_leaf_ranges` per leanXMSS key.
+  An import is a union of ranges. `pubkey` is the group key, the same at every operator, so files are kept per share.
+- **Restart fences.** If a signer can't rule out a lost or rolled-back record (a restore, an EIP-8559 import, a lost
+  record), it starts behind a **boot fence**: with its clock's upper bound at boot in epoch C, the first attestation
+  target it allows is **C + 3**. A previous run released nothing more than one epoch ahead of its clock, so nothing at
+  or above the fence was ever opened. A routine restart with an intact record costs nothing.
+- **charon puts safety over uptime for PQ duties.** After a restart it observes, and doesn't vote in, any PQ instance
+  that may have started before boot: a persisted participation fence plus a clock fence. A missing fence file needs an
+  explicit recovery mode.
+
+## Cluster shapes and security
+
+The supported shapes are **3-of-4** (one fault) and 2-of-3 for testing. 5-of-7 is refused for now.
+
+A PQ threshold key tolerates fewer compromised operators than a BLS key of the same shape:
+- **a hash-only MPC** keeps its secrets only while fewer than half the operators are corrupt;
+- **equivocation is a forgery,** not just a slashing: two signatures at one leaf reveal enough chain values to forge
+  further messages at that leaf, offline. At 64 chains we estimated about 2⁶² hashes for a typical pair and 2⁵⁴ for the
+  easiest 1% ([`tools/two_sig_forgery.py`](../tools/two_sig_forgery.py)). With `f + 1` corrupt operators, consensus
+  safety fails and two quorums can sign two messages at one leaf.
+
+| Cluster | BLS: compromised operators to forge | PQ threshold key: compromised operators to forge |
+|---|---|---|
+| 3-of-4 | 3 | 2 |
+| 5-of-7 | 5 | 3 |
+
+Key generation aborts if any party deviates, runs with no dealer and no coordinator, and erases its MPC keys at the
+end.
+
+## Transport and identity
+
+All of charon's p2p links negotiate hybrid TLS 1.3 with X25519MLKEM768, so recorded key-generation traffic stays
+confidential against a future quantum computer. That has to be in place before any PQ key ceremony runs. Peer
+identities are still secp256k1. A forged identity is one more faulty peer, which QBFT tolerates, so post-quantum node
+identities (ML-DSA) are wanted but not urgent.
+
+## Readiness
+
+`TestPQDVReadiness` in charon runs a 3-of-4 cluster in process: the PQ DKG for 32 `orbit-v0` keys, four charon nodes
+with QBFT, a pq-orbit beacon mock and four mock PQ VCs holding shares, over full 32-slot epochs on the wall clock with
+Gloas timing. One node crashes mid-duty and restarts, and in the next epoch another node is offline. Every
+attestation combined and verified before its deadline at every node that was up, and no leaf was opened for two
+roots. At 8 s slots, the combined signature landed at 2.11 s from slot start at p50 and 3.22 s at most, against a
+4.4 s deadline ([readiness report](https://github.com/ObolNetwork/charon/blob/oisin/pqdv/docs/pqdv-readiness.md)).
+
+Not yet: `charon run` wiring, a real validator client, a devnet, and duties other than attestations.
+
+[^prawns]: Boneh, Bünz, Justin D., Litchev, Nazirkhanova. *PRAWNS: Threshold Hash-Based Signatures from Threshold
+    PRFs*. IACR ePrint 2026/2142. <https://eprint.iacr.org/2026/2142>
+[^eip8559]: EIP-8559 (Draft), leaf-record interchange. <https://github.com/ethereum/EIPs/pull/12926>
