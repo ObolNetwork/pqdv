@@ -94,9 +94,9 @@ helper that sees the secrets.
 
 ## 6. Project Eleven: Strongpoint MPC
 
-Project Eleven has announced
-[Strongpoint MPC](https://research.projecteleven.com/articles/introducing-strongpoint-mpc), dealerless threshold
-signing for hash-based signatures. Strongpoint MPC exists, and we're exploring it. Our own library, tlxmss, is an
+Project Eleven's
+[Strongpoint MPC](https://research.projecteleven.com/articles/introducing-strongpoint-mpc) exists, and we're exploring
+it. Our own library, tlxmss, is an
 experimental research implementation; production DVs may use Strongpoint MPC or another implementation instead.
 
 ## 7. Silence Laboratories: pre-signing under MPC

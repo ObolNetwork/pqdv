@@ -40,7 +40,7 @@ Full analysis of the superseded design: [`two-layer-keys.md`](two-layer-keys.md)
 
 ## The two-layer cost model (November 2026)
 
-parameters (58 chains), from `tools/cost_model.py --primary`. It's kept for the record; the figures above are current.
+This models EIP-8450's two-layer keys at its parameters (58 chains), from `tools/cost_model.py --primary`.
 
 ![Key generation pipeline](fig/pipeline.svg)
 

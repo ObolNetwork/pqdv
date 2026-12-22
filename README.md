@@ -74,7 +74,8 @@ has the same sizes and a different byte order.
    we're exploring it.
 
 Every cluster has to finish its key ceremony and hand registrations to its stake owners before Izar: a registration
-counts only if it's finalised by epoch `IZAR_FORK_EPOCH − 2`.
+counts only once finalised, so it must be written by the first slot of epoch `IZAR_FORK_EPOCH − 2`, or earlier if
+finality lags.
 
 ## Open questions
 

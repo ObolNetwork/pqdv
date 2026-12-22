@@ -53,8 +53,8 @@ A signer must check ρ against the leaf's 20 B commitment before round 2. The fu
 devnet key and ~1.5 GB for three years, which no VC should carry. So:
 - at the key ceremony, every operator validates the full cache and signs its SHA-256 and SSZ `hash_tree_root` in the
   cluster lock;
-- in its reply to the round-1 POST, charon returns each leaf's commitment with an SSZ proof against that root: 532 B
-  for an eight-week key, 660 B for three years;
+- in its reply to the round-1 POST, charon returns each leaf's commitment with an SSZ proof against that root (532 B
+  per entry in charon's reply for an eight-week key, 660 B for three years);
 - the VC checks the proof against the root pinned from the signed lock, then keeps that commitment fixed for the leaf.
 
 There is no mode where a signer trusts charon's commitment unchecked: trusting charon's decided data doesn't give it
@@ -135,7 +135,7 @@ with QBFT, a pq-orbit beacon mock and four mock PQ VCs holding shares, over full
 Gloas timing. One node crashes mid-duty and restarts, and in the next epoch another node is offline. Every
 attestation combined and verified before its deadline at every node that was up, and no leaf was opened for two
 roots. At 8 s slots, the combined signature landed at 2.11 s from slot start at p50 and 3.22 s at most, against a
-4.4 s deadline ([readiness report](https://github.com/ObolNetwork/charon/blob/oisin/pqdv/docs/pqdv-readiness.md)).
+4.4 s deadline.
 
 Not yet: `charon run` wiring, a real validator client, a devnet, and duties other than attestations.
 

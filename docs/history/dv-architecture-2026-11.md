@@ -69,8 +69,7 @@ positions get opened. Signing therefore takes two one-way flights:
 
 Sending everything in one flight would open every position of the leaf and break its one-time security. That is how
 PRAWNS, and Han's [threshold-lean-xmss](https://github.com/han0110/threshold-lean-xmss), work: 2 rounds, or 5δ
-against BLS's 4δ under QBFT. Project Eleven says its announced MPC signing takes one round trip. If that holds for
-leanXMSS, the gap to BLS closes. We'll compare once their library is public. Each node
+against BLS's 4δ under QBFT. Each node
 records each leaf it contributes to and refuses a second message at that leaf.
 
 ## 4. Where the threshold shares live

@@ -42,8 +42,10 @@ order (`root ‖ P`, a little-endian index). They move to the newer format with 
 Two properties make the key work for DVs:
 - **Any leaf verifies, and the signer chooses which.** The verifier reads the leaf index from the signature. The
   validator guide leaves leaf allocation to clients, so a DV spends one leaf per signature it actually makes.
-- **Pruned keys.** A key can be built over just the leaves it will use, with public surrogates for the rest of the
-  tree (lean-xmss `keygen_range`). A DV builds a few hundred thousand leaves for three years, not 2³².
+- **Pruned keys.** The verifier checks a signature against `(P, root)` only, so a key can be built over just the
+  leaves it will use, with public surrogates for the rest of the tree. The lean-xmss specification defines pruning
+  to a prefix `[0, 2^b)`; a DV's ceremony builds a key over several leaf ranges in the same way, and its signatures
+  verify unmodified. A DV builds a few hundred thousand leaves for three years, not 2³².
 
 Our layouts, `gasper-v0` and `orbit-v0`, place a validator's duties on leaves deterministically
 ([`dv-architecture.md`](dv-architecture.md#leaf-layouts)).
@@ -63,7 +65,8 @@ but costs no safety.
   register a **consolidation** into a target that has registered itself; that entry carries no PQ material and no
   signature.
 - **Finality decides.** A registration counts only once finalised: it has to be written by the first slot of epoch
-  `IZAR_FORK_EPOCH − 2`, or earlier if finality lags. A registration can be overwritten until then.
+  `IZAR_FORK_EPOCH − 2`, or earlier if finality lags. A registration can be overwritten, but one last written after the
+  finalised slot is dropped at the fork, even if an earlier version of it was finalised.
 - **Unregistered validators are exited at the fork.** They get a key derived from their BLS key that nobody can sign
   with, exit at the fork epoch and become withdrawable 2¹⁴ epochs later.
 - **Consolidation at the fork.** A registered consolidation folds its source into its target at the fork, if the source
@@ -76,12 +79,12 @@ EIP-8394 as revised by ethereum/EIPs#12968. Both flows are in
 
 ## What's settled, and what's still open
 
-Settled in the specs, and what we asked for:
+Settled, and what we asked for:
 - signer-chosen leaves, so a DV allocates leaves densely;
 - pruned keys;
 - one key for all duties, with a classic hash (Keccak) and the standard signature format;
 - consolidations that need no proof of possession and burn no leaf of the target (consensus-specs #5987);
-- a leaf-record interchange that fits threshold signers: EIP-8559 carries used-leaf ranges, and we use it.
+- a leaf-record interchange that fits threshold signers: EIP-8559 (a draft) carries used-leaf ranges, and we use it.
 
 Still open:
 - **A path to a new key.** A single-layer key's leaves are built before it registers. When they run low, or its

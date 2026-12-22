@@ -48,6 +48,7 @@ POP_DOMAIN    = keccak256("PQ validator deposit v1")
 | `0x06` | preregister | `signed_fields ‖ signature`, 2,385 B | none |
 | `0x07` | finalize preregistration | `record`, 129 B | `amount` gwei, exactly |
 | `0x01` | top-up | `pubkey ‖ amount`, 49 B | `amount` gwei, exactly |
+| `0x02` | record keys forwarded by EIP-8483 before the fork (system use) | per #12968 | none |
 | `0x03` | occupancy lookup (read) | `pubkey`, 41 B | none; returns 1 for preregistered or occupied |
 | `0x04` / `0x05` | remaining deposit / top-up capacity this block (read) | 1 B | none |
 
@@ -108,7 +109,8 @@ flowchart TD
 ## Signing a one-off: three ways
 
 All three use the same request and partial formats, and every share checks the message against the policy and its own
-one-off record before it signs.
+one-off record before it signs. The commands below are charon's planned interface for EIP-8394 deposits; its
+development branch still signs the earlier EIP-8205 message, and some of the flags named here aren't built yet.
 
 ```mermaid
 flowchart LR
@@ -184,9 +186,9 @@ sequenceDiagram
 4. **Top up only an existing validator.** A top-up names only the key. Send one only once the validator is on the
    beacon chain, finalised, with the credentials you expect.
 
-Our tooling checks step 1. `charon alpha test registration` checks the message and all three calls, reads the
-registry word, and simulates a preregistration of an unused key. It never sends anything. Step 4 is only advice for
-now: its beacon checks skip a deposit, and a top-up check against the validator's credentials is still to build.
+Our tooling is to check step 1: `charon alpha test registration` (planned for EIP-8394) checks the message and all
+three calls, reads the registry word, and simulates a preregistration of an unused key. It never sends anything.
+Step 4 is only advice for now: a top-up check against the validator's credentials is still to build.
 
 ## Why these rules: the attacks
 
@@ -241,9 +243,8 @@ What remains:
     a 160-bit target.
 - **Key format.** #12968's text encodes the key as `root ‖ P` with a little-endian leaf index, as leanVM 0.24 and
   charon's tlxmss pin do. EIP-8483 on main has moved to the lean-xmss spec format: `P ‖ root`, a big-endian index,
-  the `leanXMSS:160-v1` context and a new verifier ABI. Devnet-1 is expected to use the newer format. tlxmss has it
-  behind its `lean-xmss-spec` feature (branch `pq-orbit-xmss`). Charon decodes it in `alpha test registration` and
-  signs only the pinned format until its pin moves.
+  the `leanXMSS:160-v1` context and a new verifier ABI. The next pq-orbit devnet is expected to use the newer format, and
+  tlxmss and charon move to it then; until their pin moves they sign the 0.24 format.
 - EIP-8483's per-target consolidation cap (63 in the deposit-cli) needs confirming against the final contract.
 - Upstream: the validator guide should say to top up only finalised validators with known credentials, and to check
   the registry word before funding.
