@@ -1,13 +1,11 @@
 # Running a post-quantum DV: charon's architecture
 
+> **History.** This page records charon's PQ architecture as first sketched on 2026-11-29 (the VC's signature as an authorization, two-layer keys, STARK proving); the current one is in [`../dv-architecture.md`](../dv-architecture.md).
+
 How charon (and Pluto, its Rust implementation) could run a distributed validator once validators sign with
 leanXMSS. Written 2026-11-29 against the consensus-specs `pq` branch and the proposed validator API,
-[beacon-APIs #684](https://github.com/ethereum/beacon-APIs/pull/684). See [`pq-fork.md`](pq-fork.md) for the fork
-itself and [`prawns.md`](prawns.md) for the threshold signer.
-
-> **Partly dated.** Where this page mentions a top layer, bottom trees or the `pq` branch's fixed per-slot map, it
-> describes the earlier two-layer design. The spec now uses single-layer pruned keys with signer-chosen leaves, so the
-> DKG builds one key over the leaves its layout will use ([`pq-fork.md`](pq-fork.md), [`resources.md`](resources.md)).
+[beacon-APIs #684](https://github.com/ethereum/beacon-APIs/pull/684). See [`pq-branch-2026-11.md`](pq-branch-2026-11.md) for the fork
+itself and [`prawns.md`](../prawns.md) for the threshold signer.
 
 ## TL;DR
 
@@ -152,7 +150,7 @@ dealer.
 - Two signatures at one leaf reveal, per chain, the lower of their two positions. A third message can be forged if its
   encoding sits at or above those positions on every chain.
 - For single-layer leanXMSS (64 chains, `TARGET_SUM` 133), our calculation
-  ([`tools/two_sig_forgery.py`](../tools/two_sig_forgery.py)) puts the work for such a forgery at about 2⁶² hashes for
+  ([`tools/two_sig_forgery.py`](../../tools/two_sig_forgery.py)) puts the work for such a forgery at about 2⁶² hashes for
   a typical pair of signatures, and 2⁵⁴ for the most favourable 1% of pairs.
 - Attackers who choose the second message after seeing the first can push it lower.
 - The forgery is computed offline, with no deadline, and verifiers no longer check which leaf a message uses. So it can

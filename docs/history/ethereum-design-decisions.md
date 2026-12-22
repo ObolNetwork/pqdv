@@ -1,5 +1,7 @@
 # Lean Ethereum design decisions that make or break distributed validators
 
+> **History.** This page records our ranked asks of Ethereum as of 7 December 2026; what is still open is in [`../pq-fork.md`](../pq-fork.md).
+
 Ranked by impact on whether threshold leanXMSS (PRAWNS signing plus MPC key generation) is viable. Numbers come from [`dkg-and-mpc-costs.md`](dkg-and-mpc-costs.md) (`tools/cost_model.py`).
 
 ## Ranked list
@@ -60,7 +62,7 @@ run on **64–512× fewer keys**.
 
 ## Would "equivocation requires both payloads valid" remove the framing risk?
 
-No. The framing attack in [`prawns.md`](prawns.md) §5.1 needs a message whose *encoding* dominates the honest
+No. The framing attack in [`prawns.md`](../prawns.md) §5.1 needs a message whose *encoding* dominates the honest
 signature's on the chains the attacker doesn't know. The attacker doesn't grind the message, it grinds the
 randomizer ρ, which is part of the signature and chosen freely by the signer. So it can take any valid alternative
 payload (e.g. an attestation for another known head) and grind ρ alone. Grinding valid and invalid payloads costs
@@ -88,7 +90,7 @@ keeps Gasper and swaps BLS for leanXMSS, without leanVM aggregation. A candidate
 **What it means for DVs.**
 
 *Dated (early December 2026):* our layouts have since become `gasper-v0` and `orbit-v0`; `orbit-v0` takes attestation
-leaves from an epoch-indexed window ([`signer-api.md`](signer-api.md), tlxmss `src/layout.rs`). The `dv-v1` reasoning
+leaves from an epoch-indexed window ([`signer-api.md`](../signer-api.md), tlxmss `src/layout.rs`). The `dv-v1` reasoning
 below is kept for the record.
 
 - **Selection is compatible.** In the spec branch, the core is ranked by effective balance, with ties broken by a

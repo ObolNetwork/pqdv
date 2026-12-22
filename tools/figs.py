@@ -1,4 +1,4 @@
-"""Figures for the pqdv README / docs. Run from tools/: python3 figs.py  -> ../docs/fig/*.svg"""
+"""Figures for the pqdv README / docs. Run from tools/: python3 figs.py  -> ../docs/fig/*.svg (superseded ones -> ../docs/history/fig/)"""
 import sys
 sys.path.insert(0, '.')
 from svgplot import Svg, gantt, SERIES, INK, INK2, MUTED, GRID
@@ -734,13 +734,13 @@ def attestation_timing(path):
 
 
 if __name__ == '__main__':
-    keys('../docs/fig/keys.svg')
-    pipeline('../docs/fig/pipeline.svg')
-    lifecycle('../docs/fig/lifecycle.svg')
-    slot('../docs/fig/slot.svg')
-    roadmap('../docs/fig/roadmap.svg')
-    bandwidth('../docs/fig/bandwidth.svg')
-    layers('../docs/fig/layers.svg')
+    keys('../docs/history/fig/keys.svg')
+    pipeline('../docs/history/fig/pipeline.svg')
+    lifecycle('../docs/history/fig/lifecycle.svg')
+    slot('../docs/history/fig/slot.svg')
+    roadmap('../docs/history/fig/roadmap.svg')
+    bandwidth('../docs/history/fig/bandwidth.svg')
+    layers('../docs/history/fig/layers.svg')
     keygen_time('../docs/fig/keygen-time.svg')
     bench_scaling('../docs/fig/dkg-scaling.svg')
     bench_latency('../docs/fig/dkg-latency.svg')

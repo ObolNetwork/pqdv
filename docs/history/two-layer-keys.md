@@ -1,9 +1,6 @@
 # Two-layer validator keys
 
-> **Superseded design.** This page analyses EIP-8450's two-layer leanXMSS keys. EIP-8483 replaced EIP-8450, and the
-> consensus-specs PQ branches chose **single-layer** keys (height 32, 160-bit, 40 B keys, 2,264 B signatures), with
-> signer-chosen leaves and pruned keys. It's kept for the record. For the current design, see
-> [`pq-fork.md`](pq-fork.md) and the [README](../README.md).
+> **History.** This page records the two-layer key design we argued for until December 2026; the spec chose single-layer pruned keys.
 
 EIP-8450's post-quantum validator key was a two-layer tree: [EIP-8450](eip-8450.md) registered a leanXMSS key whose
 top tree of 2¹⁶ one-time keys certifies 2¹⁶ bottom trees. We had argued for this structure because it makes threshold
@@ -81,7 +78,7 @@ index each message uses, and the signature carries it.
 - Before a tree is needed, the current operators run an MPC that builds it:
   - fresh hash-based PRAWNS PRF keys (kilobytes);
   - the public table of two masked middle values and the end per chain (182 MB per tree).
-- **Per-message signing** is non-interactive PRAWNS (see [`prawns.md`](prawns.md)), with randomness
+- **Per-message signing** is non-interactive PRAWNS (see [`prawns.md`](../prawns.md)), with randomness
   ρ = threshold-PRF(key, message) + i. The leanXMSS threshold sketch uses the same construction.
 - **Operator changes** take effect at the next tree with no extra work.
 
@@ -92,7 +89,7 @@ index each message uses, and the signature carries it.
   128× ([EIP-8450 notes](eip-8450.md#issue-1-leaf-allocation-sets-the-dvs-key-generation-cost)).
 
 **Why key generation must be MPC, on both layers.** Hashing secret chain values in the clear leaks enough for a
-minority to forge (Kondi–Kumar; our numbers in [`prawns.md`](prawns.md) §5.1).
+minority to forge (Kondi–Kumar; our numbers in [`prawns.md`](../prawns.md) §5.1).
 
 ## 6. Costs (per validator, per node)
 

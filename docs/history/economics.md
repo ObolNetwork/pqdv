@@ -1,11 +1,8 @@
 # Is a post-quantum DV economic?
 
-> **Dated analysis (early December 2026).** The rows compare two-layer keys and fixed per-slot leaves at the earlier
-> 64-chain parameters. The spec has since chosen single-layer keys with signer-chosen leaves and pruned keys, the
-> "single layer, leaves per duty" shape. At 160-bit, DKG traffic is 1.42 MB per leaf per operator at 3-of-4 (about
-> 1.28× the figures here). See [`pq-fork.md`](pq-fork.md).
+> **History.** This page records economics at the early-December assumptions (two-layer keys, fixed per-slot leaves, 64 chains); current costs are in [`../costs.md`](../costs.md).
 
-[README §7](../README.md#ethereums-choices-set-the-cost-of-dvt-key-generation) shows which Ethereum choices keep
+[README §7](asks-and-cadence-2026-12.md#ethereums-choices-set-the-cost-of-dvt-key-generation) shows which Ethereum choices keep
 DKG-based DVs technically viable. This page asks whether they stay **economic**: does the extra bandwidth and hosting
 eat the margin, for an operator running delegated stake and for someone running their own stake?
 
@@ -88,14 +85,14 @@ consensus then makes re-keying cheap.
 - With the single-layer parameters the spec adopted in December 2026 (64 chains per one-time key), our traffic model
   gives 72.6 GB per 65,536 one-time keys for 3-of-4. That's **~275 GB of MPC traffic per key per operator** at the earlier leanXMSS parameters; at 144-bit security
 (1.28 MB per leaf, measured) it is ~335 GB, and at 160-bit (1.42 MB per leaf, measured) about 372 GB.
-  - The model matches our measured runs to 0.2–0.3% at 2-of-3 and 3-of-4 ([dkg-bench](dkg-bench.md)).
+  - The model matches our measured runs to 0.2–0.3% at 2-of-3 and 3-of-4 ([costs](../costs.md)).
   - It replaces an earlier formula that was exact only for n = 2t − 1 clusters and gave a 43–87 GB range for 3-of-4.
   - 5-of-7 is ~1.08× 3-of-4.
 
 Key generation is roughly upload-bound up to ~500 Mbps, so the time is that traffic divided by the upload available for
-the MPC. At 1 Gbps and above, round trips and compute start to matter ([dkg-bench](dkg-bench.md)):
+the MPC. At 1 Gbps and above, round trips and compute start to matter ([costs](../costs.md)):
 
-![How long a DV takes to make 3 years of keys](fig/keygen-time.svg)
+![How long a DV takes to make 3 years of keys](../fig/keygen-time.svg)
 
 | keys per node (data each operator sends) | 10 Mbps | 25 Mbps | 100 Mbps | 500 Mbps | 1 Gbps |
 |---|---|---|---|---|---|

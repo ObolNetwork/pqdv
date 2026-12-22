@@ -1,5 +1,7 @@
 # The `pq` emergency fork and EIP-8483, read for distributed validators
 
+> **History.** This page records the consensus-specs `pq` branch and EIP-8483 as of late November 2026 (fixed per-slot leaves, unsigned deposits); the current fork is in [`../pq-fork.md`](../pq-fork.md).
+
 A snapshot of two live designs, both moving weekly. First written 2026-11-24 against `pq` at `4c296784b`; updated
 2026-11-29.
 - **consensus-specs `pq` branch** (`specs/_features/pq`): "an emergency fork for when elliptic curve cryptography can
@@ -32,12 +34,12 @@ Numbers come from `tools/cost_model.py --pq`.
   orb-devnet-0 target), and `pq`, which keeps Gasper (pq-devnet-5). For deposits we assume EIP-8394 as
   ethereum/EIPs#12968 revises it: signed deposits that bind (XMSS key, VRF root, withdrawal credentials, sweep
   threshold) and an EL key registry, replacing pq-orbit's unsigned deposits and EIP-8205 preregistration
-  ([`registration-and-deposits.md`](registration-and-deposits.md)). The VRF tree in `pq-orbit` has depth 32.
+  ([`registration-and-deposits.md`](../registration-and-deposits.md)). The VRF tree in `pq-orbit` has depth 32.
 - **DV costs, measured at 3-of-4 and 160-bit:** 1.42 MB of DKG traffic per leaf per operator. A 3-year `gasper-v0`
   key (312,336 leaves) is ~440 GB; an 8-week devnet `orbit-v0` key (16,712 leaves) ~24 GB. The public cache is
   4,820 B per leaf (~1.5 GB per 3-year key), held by charon.
 - **Our layouts** reserve fixed one-off leaves: 0 for the proof of possession, 1 for the deposit binding, 2 for the
-  exit ([`signer-api.md`](signer-api.md)).
+  exit ([`signer-api.md`](../signer-api.md)).
 
 The sections below are kept for the record. Where they mention a "top layer", 64-byte registrations or 2,404 B
 signatures, they describe the earlier two-layer design.
@@ -103,7 +105,7 @@ and a few fields change meaning:
 ethereum/EIPs#12968 revises it (a draft). It adds a new deposit contract with signed deposits that bind the
 credentials, an EL key registry that reverts repeat deposits, an optional set-once preregistration, and unsigned
 top-ups. It stops legacy deposits and EIP-8483 forwarding at its fork. See
-[`registration-and-deposits.md`](registration-and-deposits.md).
+[`registration-and-deposits.md`](../registration-and-deposits.md).
 | `BLSToExecutionChange` | disabled |
 
 - **Legacy requests.** A deposit naming a BLS key after the fork creates a validator with a placeholder key, which is
@@ -226,7 +228,7 @@ top-ups. It stops legacy deposits and EIP-8483 forwarding at its fork. See
     2.4 s to prove.
   - The signed `AggregateAndProof` includes the proof, so the cluster signs after proving.
 - **Not every node may be able to prove in time.** The inputs are public, so any capable node's beacon node can prove
-  and the others verify and co-sign. Coverage strategies and timing are in [`dv-architecture.md`](dv-architecture.md).
+  and the others verify and co-sign. Coverage strategies and timing are in [`dv-architecture.md`](dv-architecture-2026-11.md).
 - **Aggregation is best effort.** Four seats per committee, no direct penalty, and gossip drops an aggregate whose
   attesters are already covered.
 - **Open question:** prover cost per aggregate on operator hardware, which pq-devnet-1 is measuring.
@@ -246,6 +248,6 @@ top-ups. It stops legacy deposits and EIP-8483 forwarding at its fork. See
   3. owner hand-off of the 64 bytes and the proof, plus the `0x02` switch where needed;
   4. leanXMSS pre-signed exits.
 - **A devnet target.** Run a charon cluster on a pq-devnet, with stock beacon nodes accepting its messages. Milestones
-  are in [`dv-architecture.md`](dv-architecture.md#7-a-devnet-path).
+  are in [`dv-architecture.md`](dv-architecture-2026-11.md#7-a-devnet-path).
 
   BLS-authorized registration stays useful only if EIP-8450's path survives.

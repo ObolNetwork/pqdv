@@ -1,9 +1,6 @@
 # DKG and MPC cost model for threshold leanXMSS
 
-> **Dated model.** Most of this page models EIP-8450's two-layer keys (58 chains), a design EIP-8483 and the
-> consensus-specs PQ branches superseded with single-layer 160-bit keys (80 chains), signer-chosen leaves and pruned
-> keys. The current measured cost is 1.42 MB of DKG traffic per leaf per operator at 3-of-4: see
-> [`dkg-bench.md`](dkg-bench.md) and [`pq-fork.md`](pq-fork.md).
+> **History.** This page records the cost model from the two-layer era (58 chains, BLAKE2s and Poseidon estimates); current costs are in [`../costs.md`](../costs.md).
 
 Everything here is reproducible with `python3 tools/cost_model.py`. Every input is either sourced (leanSig/leanSpec
 code, this repo's 2025 benchmarks) or a labelled assumption. Treat the outputs as **order-of-magnitude** estimates:
@@ -22,11 +19,11 @@ there's no implementation of the DKG described here yet.
 So the DKG is 58 × 3 = **174 Keccak-f on secret data per one-time key** (EIP-8450), × the one-time keys generated:
 the top range at registration, then one bottom tree of 2¹⁶ at a time. Earlier parameter sets needed 294 (BLAKE2s
 draft) or 322 (Poseidon devnets), with two keys per validator. Kondi–Kumar show this can't be avoided by hashing in the clear
-(see [`prawns.md`](prawns.md) §5).
+(see [`prawns.md`](../prawns.md) §5).
 
 **Latency vs bandwidth.** Chains for different slots and different chains are independent, so a well-built DKG runs
 them all in parallel. It needs only (steps per chain) × (depth of one hash) rounds: **72 for EIP-8450's Keccak**,
-196–392 for Poseidon. That's seconds of latency. The 2025 benchmarks in [`../doc/`](../doc/) ran keys sequentially and were latency-bound (4–12 days
+196–392 for Poseidon. That's seconds of latency. The 2025 benchmarks in [`../doc/`](../../doc/) ran keys sequentially and were latency-bound (4–12 days
 extrapolated); that's an implementation artifact, not the floor. The real floor is **bandwidth**: total
 multiplications × bytes per multiplication per node.
 
@@ -88,7 +85,7 @@ Signature 2,404 B, 186 Keccak-f to verify. Grinding ~2^20 Keccak-f per signature
 
 ## 3b. Results: the `pq` branch and the VRF tree
 
-The consensus-specs `pq` branch (an emergency fork on EIP-8483, read in [`pq-fork.md`](pq-fork.md)) fixes leanXMSS
+The consensus-specs `pq` branch (an emergency fork on EIP-8483, read in [`pq-branch-2026-11.md`](pq-branch-2026-11.md)) fixes leanXMSS
 leaves by slot and adds a per-slot VRF tree. `python3 tools/cost_model.py --pq`:
 
 #### consensus-specs `pq`: leaf allocation, per validator, per node (12 s slots)
@@ -132,7 +129,7 @@ Ethereum's direction is a classic hash proven with fast batch provers (e.g. Floc
 - **Inputs:** 20,160 ANDs per compression (ripple-carry adders; parallel-prefix adders cut depth at about 4× the
   ANDs), and 1–3 bits per AND per node for 3–4-party replicated sharing (semi-honest to malicious).
 - **The black-box column** is plaintext hashing at about 5 M BLAKE2s compressions per second per core. That's what an
-  *insecure* DKG would cost (see [`prawns.md`](prawns.md) §5.1).
+  *insecure* DKG would cost (see [`prawns.md`](../prawns.md) §5.1).
 
 ### BLAKE2s key generation (draft set B): dealer-free MPC DKG vs a black-box (insecure) DKG
 
@@ -251,7 +248,7 @@ BLAKE2s DKG rounds: 3,640–17,640 (≈ 3–15 min at 50 ms RTT)
 
 | Piece | Depends on the key? | When it can run |
 |---|---|---|
-| MPC correlated randomness (triples, or PRSS + DN07 double sharings) | no | any time, continuously, low priority. With pseudorandom secret sharing (one PRF key per subset of nodes, C(n,t) keys) double sharings cost no traffic, and DN07 degree reduction costs about 2.7–2.9 field elements per node per multiplication (Stoffel's measured formulas; see [`alternatives.md`](alternatives.md)) |
+| MPC correlated randomness (triples, or PRSS + DN07 double sharings) | no | any time, continuously, low priority. With pseudorandom secret sharing (one PRF key per subset of nodes, C(n,t) keys) double sharings cost no traffic, and DN07 degree reduction costs about 2.7–2.9 field elements per node per multiplication (Stoffel's measured formulas; see [`alternatives.md`](../alternatives.md)) |
 | key generation proper | yes | two-layer: the next window during the current one (1–3 h at 200 Mbps); single-layer: in independent chunks, next year's key during the last month or two |
 | the public table | yes (output of key generation) | written once; fetch per window or keep f+1 replicas |
 | encoding randomness ρ | per message | commit early, reveal on QBFT messages after the message is agreed |
@@ -290,5 +287,5 @@ consolidate, or stagger rotations across the year.
 - **`F_lat` DKG.** Rounding inside MPC is extra and not modelled.
 - **Parameters can still move.** EIP-8450 is a Draft. It pins leanXMSS to EthLib's Lean implementation at a fixed
   commit, and the competing EIP-8483 and `pq` branch change leaf allocation (see [`leansig.md`](leansig.md),
-  [`pq-fork.md`](pq-fork.md)).
+  [`pq-branch-2026-11.md`](pq-branch-2026-11.md)).
 - **VRF leaves** cost one Keccak-f each in MPC, two if secrets are derived from a Shamir-shared seed in MPC.
