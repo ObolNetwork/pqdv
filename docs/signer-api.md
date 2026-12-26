@@ -5,11 +5,17 @@ middleware such as charon in front of them. Written in December 2026 for VC and 
 parts that run today are listed in [§8](#8-status-and-open-questions). The overview is in
 [`dv-architecture.md`](dv-architecture.md).
 
-Sizes are those of 160-bit leanXMSS ([`pq-fork.md`](pq-fork.md#the-key)): a 40 B public key and message, 20 B hash
-values and a 2,264 B signature. The formats are v0 and change freely until something runs on a public devnet.
+Formats are those of 160-bit leanXMSS as in [lean-xmss](https://github.com/ethereum/lean-xmss) `3b90ffe` and leanVM
+`bindings-v0.26.0` ([`pq-fork.md`](pq-fork.md#the-key)): a 40 B public key `P ‖ root`, a 40 B message (the SSZ signing
+root and 8 zero bytes), 20 B hash values, and a 2,264 B signature whose first 4 bytes are the leaf index, big-endian.
+The context is `leanXMSS:160-v1`. The interfaces are v0 and change freely until something runs on a public devnet.
 
 ## TL;DR
 
+- **Two specs.** The signer requests are proposed for the remote-signing API: typed solo signing, and two generic
+  request types for the two phases of threshold signing (`PQ_THRESHOLD_RESERVE`, `PQ_THRESHOLD_SIGN`). What is
+  specific to distributed validators (charon's side, quorums, commitment proofs, vectors) is proposed for
+  distributed-validator-specs ([§9](#9-where-this-is-specified)).
 - **Three roles.** charon agrees duty data and combines public data. The VC sits in the middle and talks to both
   charon and its signer. The signer owns the share, the leaf record and slashing protection.
 - **BLS stays as it is.** The VC keeps using the remote-signing API's typed eth2 sign call
@@ -49,7 +55,9 @@ flowchart LR
 ```
 
 The VC is in the middle. charon never calls the signer, and the signer never calls charon. That keeps the signer's
-trust boundary small: it sees only what its own VC forwards, and it checks all of it.
+trust boundary small: it sees only what its own VC forwards, and it checks all of it. It also means no key holder
+listens on the internet: the signer answers only its local VC. The threshold logic (agreement, leaf allocation, quorums,
+combining) sits in the DV middleware, which keeps each concern in one place.
 
 | | charon | VC | Signer |
 |---|---|---|---|
@@ -75,7 +83,7 @@ cluster sign two messages at one leaf, because the other operators' records and 
 Nothing changes. A VC that uses a remote signer sends Web3Signer's typed requests: `type`, `fork_info` and the full
 object (`ATTESTATION`, `BLOCK_V2`, `PAYLOAD_ATTESTATION_MESSAGE`, `PROPOSER_PREFERENCES`, …). The signer computes the
 signing root, runs slashing protection and returns a signature. charon combines the BLS partials as it does now. The
-PQ calls below are new routes beside these, so a signer can serve BLS and PQ keys of the same validator through a fork.
+PQ calls below are new request types on the same route, so a signer can serve BLS and PQ keys of the same validator through a fork.
 
 ## 3. PQ solo keys: one typed sign call
 
@@ -84,7 +92,15 @@ A solo leanXMSS key is generated from a seed, so the signer can regenerate any l
 - The request has the same shape as today's typed request: `type`, `fork_info`, the object. It carries **no leaf**.
 - The signer checks the network, domain, slot and slashing history, picks the next free leaf from its record, writes
   (leaf, root) durably, and only then signs.
-- The response is the 2,264 B signature. Its first 4 bytes are the leaf index, so the VC learns which leaf was used.
+- The response is the 2,264 B signature. Its first 4 bytes are the leaf index, big-endian, so the VC learns which leaf
+  was used.
+- An identical request after a timeout returns the same signature at the same leaf.
+- Errors carry a `code` and follow the split proposed in
+  [remote-signing-api #39](https://github.com/ethereum/remote-signing-api/issues/39): `412` never retry (slashing, leaf
+  reuse, a fenced or exhausted leaf), `503` retry with nothing burned (a missing witness, a record not ready, too early),
+  `403` locked until an operator acts.
+- An optional `witness` carries public data a signer may need, such as part of an authentication path. It grants no
+  authority: the signer verifies it against a root it sealed at import, and a missing one returns `503`.
 
 The VC never keeps its own leaf record. A clock floor after a restore, as in [§5.4](#54-restart-levels), only works if
 the solo layout derives leaves from the slot or epoch; a plain counter needs its record imported instead.
@@ -97,9 +113,9 @@ once the cluster has agreed the message. So the signer has two signing calls, no
 
 | Operation | Solo key | Threshold share |
 |---|---|---|
-| **Discover** | scheme, parameter set, profile version, enabled duties, batch limits | the same, plus t, n, operator index, layout, leaf ranges, cache root, record state per class |
-| **Reserve** (round 1) | — | a batch of duty identities. The signer derives the leaf and round-1 contexts itself, binds each leaf durably, returns the shares |
-| **Sign** (round 2) | one typed sign call | the typed object, ρ, the commitment proof and the quorum list. The signer checks everything and returns every local quorum block at once |
+| **Discover** | `publicKeys?scheme=leanxmss` | `publicKeys?scheme=leanxmss-threshold-prawns-v0`; t, n and operator index from the keystore |
+| **Reserve** (round 1) | — | `PQ_THRESHOLD_RESERVE`: a batch of duty identities. The signer checks the leaf and derives round-1 contexts itself, binds each leaf durably, returns the shares |
+| **Sign** (round 2) | one typed sign call | `PQ_THRESHOLD_SIGN`: the typed object, ρ, the commitment proof as a witness and the quorum list. The signer checks everything and returns every local quorum block at once |
 | **Admin** | import, list, delete, record export | the same, with the leaf record moving together with the key |
 
 ### 4.1 One attestation, start to finish
@@ -140,14 +156,15 @@ sequenceDiagram
 
 ### 4.2 Discover
 
-`GET` on the signer, scoped to the caller's keys. Per key: `scheme` (`leanxmss` or `leanxmss-threshold-prawns-v0`),
-`parameter_set`, the profile version, enabled duties, t, n, index, layout, leaf ranges, `cache.hash_tree_root`, batch
-limits, and each leaf class's state: active, disabled (awaiting its restart fence) or exhausted. A VC uses it at start
-to refuse a profile it doesn't speak, and to size its reserve batches.
+The signer's existing key list, `GET /api/v1/eth2/publicKeys`, with an optional `?scheme=` (`bls` by default,
+`leanxmss` or `leanxmss-threshold-prawns-v0`). Without it the list stays BLS-only, so a BLS-only VC never sees a 40 B
+key. A share's t, n and index come from its keystore. A richer per-key
+document (enabled types, layout, leaf ranges, cache root, each leaf class's state, batch limits) is an option, not part
+of the proposal.
 
 ### 4.3 Reserve (round 1, batched)
 
-- **Input:** many entries, possibly for many keys. Each names the key, validator index, duty type, slot and the leaf
+- **Input:** many entries for one key (a batch across keys is an open question). Each names the key, validator index, duty type, slot and the leaf
   charon announced. **No context and no quorum list:** the signer derives the round-1 context from the duty, slot,
   QBFT round and group key, and uses every quorum that contains its index.
 - **Checks:** the leaf is in the key's ranges and free in its class record. An attestation leaf must equal the layout
@@ -200,7 +217,7 @@ and 1.5 GB for three years, which no VC should have to carry.
   and signs both in the cluster lock.
 - In the selections POST reply, charon returns each leaf's commitment with an SSZ proof against that root:
   532 B for an eight-week key, 660 B for three years.
-- The VC passes the proof to the signer with the sign call. The signer checks it against the root it pinned from the
+- The VC passes the proof to the signer with the sign call, as the witness type `leanxmss_threshold_commitment`. The signer checks it against the root it pinned from the
   signed lock at import, then keeps the commitment fixed for that leaf.
 - An unsolicited proof grants nothing: it advances no floor and consumes no leaf. A missing proof only delays round
   2. The VC may re-post that duty's round-0 entry alone to fetch it again, a bounded number of times.
@@ -216,7 +233,10 @@ ceremony's job, done by every operator.
 ### 4.7 One-offs: fixed leaves, canonical messages, sign-once binding
 
 Some messages are signed once, outside the duty path, in a reserved one-off region (leaves 0 to 15 in orbit-v0;
-gasper-v0 has its own, 0 to 255). Each kind has a **fixed leaf**:
+gasper-v0 has its own, 0 to 255). The proposed typed requests are `PQ_REGISTRATION_POP` (EIP-8483: 80 B `pq_data` for
+a validator, 40 B for a builder), `PQ_DEPOSIT_BINDING` and `PQ_VOLUNTARY_EXIT`. The caller never picks the leaf. Our
+**default allocation** gives each kind a fixed leaf; a signer that picks any free leaf of its one-off region is equally
+compliant, it just needs a ledger for what it signed there:
 
 | Leaf | One-off | Policy |
 | --- | --- | --- |
@@ -244,6 +264,11 @@ Anything that allows two messages at one fixed leaf, such as a caller-chosen exi
 per message or a ledger.
 
 For a threshold key, one-offs are signed in a short cluster ceremony, or offline (§4.8).
+
+**Two of the three are conditional.** consensus-specs v1.7.3 has no consensus-layer consumer for the deposit binding
+(Izar deposits carry no signature, and the EIP-8394 revision is a draft) or for a signed exit (Izar removes voluntary
+exits from blocks; exits go through execution-layer withdrawal requests). The types stay defined so signers and tools
+agree on them if a fork adds a consumer.
 
 **Consolidations need no one-off.** A consolidating source is authorised by its own withdrawal address, registers no
 PQ material and needs no leanXMSS proof of possession, so it burns no leaf of the target's key (consensus-specs #5987,
@@ -316,7 +341,7 @@ start.
 
 ### 5.5 Interchange: EIP-8559
 
-Leaf records move between signers as [EIP-8559](https://github.com/ethereum/EIPs/pull/12926) files (a draft): EIP-3076
+Leaf records move between signers as [EIP-8559](https://eips.ethereum.org/EIPS/eip-8559) files (merged as a Draft): EIP-3076
 with `interchange_format_version` "6" and, per leanXMSS public key, `used_leaf_ranges` (inclusive `{first, last}`)
 beside `signed_blocks` and `signed_attestations`. The
 windowed record of §5.1 stays the signer's internal format.
@@ -388,10 +413,12 @@ option in the Prysm, Nimbus or Lodestar docs, which matters for a signer that ho
 ## 8. Status and open questions
 
 **Implemented** (experimental, no audit):
-- [tlxmss](https://github.com/ObolNetwork/tlxmss) (`main`, at leanVM `bindings-v0.24.0-beta.1`): the threshold keystore and cache, the
+- [tlxmss](https://github.com/ObolNetwork/tlxmss) (`main` is at leanVM `bindings-v0.24.0-beta.1`, the older byte
+  order; the `bindings-v0.26.0` port is on the `leanvm-latest` and `dkg-one-offs` branches, not yet merged): the threshold keystore and cache, the
   cache's SSZ root, commitment proofs, a **signer-only open** that takes commitments by proof (`Signer::open_proved`,
   `tlxmss_signer_open_proved` in the C ABI), the leaf record per class, and the round-1 and round-2 steps.
-- charon (branch [`oisin/pqdv`](https://github.com/ObolNetwork/charon/tree/oisin/pqdv)): the key ceremony with the
+- charon (branch [`oisin/pqdv`](https://github.com/ObolNetwork/charon/tree/oisin/pqdv), on the 0.26 format through
+  tlxmss's port): the key ceremony with the
   cache root in the lock, the selections endpoint with commitment proofs in its results, the `Eth-DV-Selections`
   header for attestations, partials through the submit endpoint, combining from public data only, and restart
   fences. Attestations only, in an in-process 3-of-4 readiness test over full epochs with a restart and an offline
@@ -400,7 +427,7 @@ option in the Prysm, Nimbus or Lodestar docs, which matters for a signer that ho
 
 **Proposed** (not built):
 - The signer HTTP API above: discover, reserve, sign, admin. Draft upstream text for the remote-signing and keymanager
-  APIs is being prepared.
+  APIs, and a DV profile for distributed-validator-specs, is being prepared (§9).
 - The `dv_*` leaf fields on charon's duties responses.
 - Keymanager import of threshold keystores, listing by scheme, and delete with leaf-record export as an EIP-8559 file.
 - Cold and offline one-off signing with round 1 made at key generation (§4.8).
@@ -409,15 +436,17 @@ option in the Prysm, Nimbus or Lodestar docs, which matters for a signer that ho
 - An `Eth-DV-Scheme` header, so a second two-phase threshold scheme can plug in.
 
 **Open questions for client teams:**
-1. New routes for PQ (for example `/api/v2/eth2/...`), or new `type` values on today's sign route?
-2. Should reserve and sign be batched over many keys in one call, or one call per key?
-3. Error codes in a response body: today's remote-signing API returns bare status codes.
-4. Who supplies the expected lock hash and origin at import: the request, or the signer's own config?
-5. Should a signer check decision evidence (the cluster's signed COMMITs) before round 2? That would stop even a
+1. Routes: we propose new `type` values on today's sign route, the most idiomatic option. Separate routes
+   (`/api/v2/eth2/...`, or `/api/v1/pq/...` as #39 suggests) are the alternative.
+2. Should reserve be batched over many keys in one call, or one call per key (drafted)?
+3. Should a signer check decision evidence (the cluster's signed COMMITs) before round 2? That would stop even a
    faulty local charon from making it burn a leaf. Not specified yet.
-6. A header or a typed DV route for selections on busy nodes, where 4 KiB holds about 30 validators per slot.
-7. Could duty leaves get their ρ at key generation, as one-off leaves do? That drops round 1 from the duty path, but
+4. A header or a typed DV route for selections on busy nodes, where 4 KiB holds about 30 validators per slot.
+5. Could duty leaves get their ρ at key generation, as one-off leaves do? That drops round 1 from the duty path, but
    exposes every duty leaf's ρ long before its message. Not adopted.
+
+The expected lock hash and origin come from the signer's own configuration (§6); a request value is only a
+cross-check.
 
 **Further reading:**
 - [Distributed validator middlewares and post-quantum signatures](https://ethresear.ch/t/26391) on ethresear.ch;
@@ -425,3 +454,20 @@ option in the Prysm, Nimbus or Lodestar docs, which matters for a signer that ho
 - [`prawns.md`](prawns.md) for the signing scheme and [`dv-architecture.md`](dv-architecture.md) for charon's
   architecture;
 - [DVTEE](https://github.com/ObolNetwork/dvtee), one TEE signer behind a Web3Signer-style API.
+
+## 9. Where this is specified
+
+The proposal is split in two, so the generic part can live with the API every VC already speaks.
+
+| Part | Proposed home | Contents |
+|---|---|---|
+| Core | [ethereum/remote-signing-api](https://github.com/ethereum/remote-signing-api) | typed leanXMSS signing for a whole key; new `type` values on the existing sign route; `publicKeys?scheme=`; the error split; the `witness` object; the one-off types; `PQ_VRF_PROOF`; and, in a separable part, the two threshold phases `PQ_THRESHOLD_RESERVE` and `PQ_THRESHOLD_SIGN` |
+| DV profile | [ObolNetwork/distributed-validator-specs](https://github.com/ObolNetwork/distributed-validator-specs) | roles, lock pins, the `orbit-v0` layout, round-1 contexts and quorums, commitment proofs, the VC to charon surface, the partial format, signer rules, vectors |
+| Keystores | [ethereum/keymanager-APIs](https://github.com/ethereum/keymanager-APIs) | import of ERC-8519 keystores, and optionally threshold keystores; EIP-8559 in `slashing_protection`; 40 B keys in list and delete |
+
+**Why the threshold phases go in the core API.** A distributed-signing profile was proposed to the remote-signing API
+before and closed (remote-signing-api #29). For BLS that is a deployment choice: a share signs in one call, like a
+whole key, so nothing in the API has to change. A leanXMSS share can't: the scheme needs a message-independent round
+bound to a leaf, then a message-dependent round. Without request types for the two phases a share holder can't use the
+API at all. The types carry nothing about how a coordinator allocates leaves or agrees messages.
+
