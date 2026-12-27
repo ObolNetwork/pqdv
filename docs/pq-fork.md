@@ -1,26 +1,28 @@
 # The post-quantum fork, read for distributed validators
 
-*December 2026. Written against consensus-specs `master` (`specs/izar`) and the `pq-orbit` branch
-(`specs/_features/pq`), EIP-8483, and leanXMSS as in [lean-xmss](https://github.com/ethereum/lean-xmss) and leanVM
-`bindings-v0.25.0` and later. All of these are drafts.*
+*December 2026. Written against consensus-specs [v1.7.3](https://github.com/ethereum/consensus-specs/tree/v1.7.3/specs/izar)
+(`specs/izar`, orbit included, the base of orb-devnet-1), EIP-8483, and leanXMSS as in
+[lean-xmss](https://github.com/ethereum/lean-xmss) and leanVM 0.25–0.26. All of these are drafts.*
 
 ## The fork
 
-**Izar** is the agreed post-quantum base fork. It replaces BLS with leanXMSS for every validator message. **pq-orbit**
-(EIP-8558) is a variant built on Izar, and the one we expect to ship first.
+**Izar** is the agreed post-quantum base fork. It replaces BLS with leanXMSS for every validator message. Since
+consensus-specs v1.7.3 it includes **orbit** (EIP-8558), which supersedes the `pq-orbit` branch.
 
-| | Izar | pq-orbit, on Izar |
-|---|---|---|
-| Signature | leanXMSS, 2,264 B | the same |
-| Attestations | carry no signature yet: an Izar attestation's signature isn't verified, and a field to prove the attesters' signatures is a TODO | each attestation carries every participant's signature (`XMSSSignatures`); no aggregation |
-| Attesters | every validator, each epoch | a capped set of 8,192 per epoch: a **core** of 7,168 ranked by balance, and an **orbit** of 1,024 drawn from the rest |
-| Lookahead | as today | the attesting set of epoch E + 1 is fixed at the start of E |
-| Aggregation, sync committees | aggregation topic removed; sync committees removed | none |
-| RANDAO | a VRF secret plus its Merkle branch, from a registered VRF tree of depth 32 | the same |
-| Maximum effective balance | 8,192 ETH | the same |
-| PTC | 32 members | the same |
+| | Izar at v1.7.3 |
+|---|---|
+| Signature | leanXMSS, 2,264 B |
+| Attestations | each attestation carries every participant's signature (`XMSSSignatures`); no aggregation |
+| Attesters | a capped set of 8,192 per epoch: a **core** of 7,168 ranked by balance, and an **orbit** of 1,024 drawn from the rest |
+| Lookahead | the attesting set of epoch E + 1 is fixed at the start of E |
+| Aggregation, sync committees | none |
+| RANDAO | a VRF secret plus its Merkle branch, from a registered VRF tree of depth 32 |
+| Maximum effective balance | 8,192 ETH |
+| PTC | 32 members |
+| Deposits | unsigned; no preregistration |
+| Exits | no voluntary exits: a full-exit EL withdrawal request from the validator's execution address, with no validator signature |
 
-There is no leanVM signature aggregation in either. The `pq` branch, which keeps Gasper and proves signatures with
+There is no leanVM signature aggregation. The `pq` branch, which keeps Gasper and proves signatures with
 leanVM, and decoupled consensus (`pq-dc`) are later or alternative targets. Their earlier analysis is in
 [`history/pq-branch-2026-11.md`](history/pq-branch-2026-11.md).
 
@@ -36,8 +38,8 @@ One single-layer **leanXMSS** key per validator: a Merkle tree of height 32 over
 | Message | 40 B: the 32 B SSZ signing root and 8 zero bytes (Izar's `compute_signing_root`) |
 | Context | `leanXMSS:160-v1` and 3 zero bytes |
 
-tlxmss and charon are still pinned to leanVM `bindings-v0.24.0-beta.1`, which has the same sizes but the older byte
-order (`root ‖ P`, a little-endian index). They move to the newer format with the first pq-orbit devnet that pins it.
+tlxmss and charon are pinned to leanVM `bindings-v0.26.0`, which signs this format. leanVM 0.24 had the same sizes
+but the older byte order (`root ‖ P`, a little-endian index), and doesn't interoperate.
 
 Two properties make the key work for DVs:
 - **Any leaf verifies, and the signer chooses which.** The verifier reads the leaf index from the signature. The
@@ -73,8 +75,9 @@ but costs no safety.
   has activated. Validators that share a withdrawal address can therefore run one key ceremony between them.
 
 For a DV this has a deadline: a key ceremony takes hours, and the cluster's keys must be registered, through the stake
-owner's withdrawal address, before the fork. New validators after the fork deposit with a signed message; we assume
-EIP-8394 as revised by ethereum/EIPs#12968. Both flows are in
+owner's withdrawal address, before the fork. New validators after the fork deposit. Izar's deposits are unsigned,
+which leaves a new key open to front-running until its first deposit lands; for mainnet we'd like the signed EIP-8394
+revision of ethereum/EIPs#12968. Both flows are in
 [`registration-and-deposits.md`](registration-and-deposits.md).
 
 ## What's settled, and what's still open
@@ -87,6 +90,8 @@ Settled, and what we asked for:
 - a leaf-record interchange that fits threshold signers: EIP-8559 (a draft) carries used-leaf ranges, and we use it.
 
 Still open:
+- **Signed deposits.** Whether the signed EIP-8394 revision, or something like it, binds a key to its withdrawal
+  address before mainnet.
 - **A path to a new key.** A single-layer key's leaves are built before it registers. When they run low, or its
   operators change, the only route today is a new validator plus a consolidation. A cheap rotation would help every
   staker.
@@ -95,7 +100,7 @@ Still open:
 - **An ERC for the DV leaf allocation,** so validator clients can hold their own shares in a DV. The share keystore is a
   draft, [ObolNetwork/ERCs#1](https://github.com/ObolNetwork/ERCs/pull/1).
 - **The fork's cadence.** How often a validator signs, and how big its stake can be, decide how many leaves a cluster
-  builds. pq-orbit's capped set and 8,192 ETH maximum keep that small. A faster finality cadence multiplies it; the
+  builds. Izar's capped set and 8,192 ETH maximum keep that small. A faster finality cadence multiplies it; the
   analysis is in [`history/asks-and-cadence-2026-12.md`](history/asks-and-cadence-2026-12.md).
 
 **DVs help a capped attester set stay decentralised.** A capped set rewards consolidation. DVs let smaller holders

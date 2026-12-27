@@ -166,7 +166,8 @@ of the proposal.
 
 - **Input:** many entries for one key (a batch across keys is an open question). Each names the key, validator index, duty type, slot and the leaf
   charon announced. **No context and no quorum list:** the signer derives the round-1 context from the duty, slot,
-  QBFT round and group key, and uses every quorum that contains its index.
+  QBFT round and group key, `SHA-256("threshold-leanxmss/v1" ‖ group key (40 B) ‖ u8(duty type) ‖ u64le(slot) ‖
+  u32le(QBFT round))`, and uses every quorum that contains its index.
 - **Checks:** the leaf is in the key's ranges and free in its class record. An attestation leaf must equal the layout
   formula, `2^24 + (target_epoch − anchor_epoch)`. The duty is at most one epoch ahead of the signer's clock and above
   its restart fence ([§5.4](#54-restart-levels)).
@@ -241,8 +242,8 @@ compliant, it just needs a ledger for what it signed there:
 | Leaf | One-off | Policy |
 | --- | --- | --- |
 | 0 | EIP-8483 registration proof of possession | canonical message for (chain, BLS key, XMSS key): re-signing is idempotent |
-| 1 | deposit binding: the EIP-8394 deposit or preregistration message (EIPs#12968) | sign once (below) |
-| 2 | voluntary exit | canonical exit for the signer's own validator, fixed domain and epoch: re-signing is idempotent |
+| 1 | deposit binding: the EIP-8394 deposit or preregistration message (EIPs#12968) | sign once (below); dormant by default |
+| 2 | voluntary exit | canonical exit for the signer's own validator, fixed domain and epoch: re-signing is idempotent; dormant by default |
 | 3 and up | spare | only an explicit re-bind (below) |
 
 The signer's existing leaf record holds a root per used leaf, so the canonical one-offs need no ledger: a second
@@ -276,11 +277,12 @@ EIP-8483 PR #12927). The one-off region caps nothing; the only fan-in limit is E
 
 ### 4.8 Cold and offline one-off signing (proposed)
 
-*Proposed; charon's first commands for it are on a development branch.* One-offs are often signed on machines that never run a duty signer, so the one-off ceremony has
-**one request and partial format with three transports**: a synchronous p2p ceremony over the cluster's
-authenticated connections, an asynchronous exchange through a coordination API (for charon, the Obol API), and files
-carried between cold machines. The transport grants nothing: each signer checks the request against its keystore,
-its one-off record and the lock, and the combiner checks every partial and the final signature against the lock.
+*Proposed; charon's first commands for it are on its PQ branch, `oisin/pqdv`.* One-offs are often signed on machines
+that never run a duty signer, so the one-off ceremony has **one request and partial format with three transports**: a
+synchronous p2p ceremony over the cluster's authenticated connections, an asynchronous exchange through a coordination
+API (for charon, the Obol API), and files carried between cold machines. The transport grants nothing: each signer
+checks the request against its keystore, its one-off record and the lock, and the combiner checks every partial and the
+final signature against the lock.
 
 - **Request:** key, leaf, the exact binding, the quorum, ρ (below) and the leaf's public data (its cache record with
   an SSZ proof against the lock's cache root, and its authentication path), so no cold machine needs the cache. Each
@@ -295,7 +297,7 @@ its one-off record and the lock, and the combiner checks every partial and the f
   region is its own record partition, so a cold copy of the keystore and its one-off record is the normal way to
   sign. Only an explicit, loudly named developer override lifts these checks.
 - **Round 1 at key generation:** ρ for a leaf is fixed and independent of the message, so the key ceremony forms ρ
-  for every one-off leaf and stores it with the cluster files. Cold signing, pre-signed exits included, is then a
+  for every one-off leaf and stores it with the cluster files. Cold signing is then a
   single pass. A one-off leaf's signing instance is its fixed kind, so the leaf is bound before anything is released,
   and the signer still checks ρ against the proven commitment. Duty leaves keep their epoch-ahead round 1; whether
   their ρ could be exposed early is open (§8).
@@ -413,24 +415,27 @@ option in the Prysm, Nimbus or Lodestar docs, which matters for a signer that ho
 ## 8. Status and open questions
 
 **Implemented** (experimental, no audit):
-- [tlxmss](https://github.com/ObolNetwork/tlxmss) (`main` is at leanVM `bindings-v0.24.0-beta.1`, the older byte
-  order; the `bindings-v0.26.0` port is on the `leanvm-latest` and `dkg-one-offs` branches, not yet merged): the threshold keystore and cache, the
+- [tlxmss](https://github.com/ObolNetwork/tlxmss) (at leanVM `bindings-v0.26.0`): the threshold keystore and cache, the
   cache's SSZ root, commitment proofs, a **signer-only open** that takes commitments by proof (`Signer::open_proved`,
-  `tlxmss_signer_open_proved` in the C ABI), the leaf record per class, and the round-1 and round-2 steps.
-- charon (branch [`oisin/pqdv`](https://github.com/ObolNetwork/charon/tree/oisin/pqdv), on the 0.26 format through
-  tlxmss's port): the key ceremony with the
+  `tlxmss_signer_open_proved` in the C ABI), the leaf record per class, the round-1 and round-2 steps, a trusted
+  dealer (`tlxmss deal`), one-off records and round 1 written at key generation, and EIP-8559 export and import
+  (`tlxmss signing-protection`).
+- charon (branch [`oisin/pqdv`](https://github.com/ObolNetwork/charon/tree/oisin/pqdv), on the 0.26 format): the key
+  ceremony and the dealer with the
   cache root in the lock, the selections endpoint with commitment proofs in its results, the `Eth-DV-Selections`
   header for attestations, partials through the submit endpoint, combining from public data only, and restart
   fences. Attestations only, in an in-process 3-of-4 readiness test over full epochs with a restart and an offline
-  node ([`dv-architecture.md`](dv-architecture.md#readiness)); not yet wired to a real VC.
+  node ([`dv-architecture.md`](dv-architecture.md#readiness)); not yet wired to a real VC. Cold one-off signing over
+  files, with round 1 made at key generation (§4.8); the p2p ceremony and the Obol API transport are stubs.
 - `charon alpha validator config` for keystore VCs (charon main).
 
 **Proposed** (not built):
-- The signer HTTP API above: discover, reserve, sign, admin. Draft upstream text for the remote-signing and keymanager
-  APIs, and a DV profile for distributed-validator-specs, is being prepared (§9).
+- The signer HTTP API above: discover, reserve, sign, admin. It is drafted upstream (§9):
+  [remote-signing-api#40](https://github.com/ethereum/remote-signing-api/pull/40),
+  [keymanager-APIs#101](https://github.com/ethereum/keymanager-APIs/pull/101) and the DV profile in
+  [distributed-validator-specs#17](https://github.com/ObolNetwork/distributed-validator-specs/pull/17).
 - The `dv_*` leaf fields on charon's duties responses.
 - Keymanager import of threshold keystores, listing by scheme, and delete with leaf-record export as an EIP-8559 file.
-- Cold and offline one-off signing with round 1 made at key generation (§4.8).
 - The ERC's signer-only loading path and its `cache.hash_tree_root` field.
 - Canonical one-offs; the remote-signer mode of `charon alpha validator config`.
 - An `Eth-DV-Scheme` header, so a second two-phase threshold scheme can plug in.
@@ -461,9 +466,9 @@ The proposal is split in two, so the generic part can live with the API every VC
 
 | Part | Proposed home | Contents |
 |---|---|---|
-| Core | [ethereum/remote-signing-api](https://github.com/ethereum/remote-signing-api) | typed leanXMSS signing for a whole key; new `type` values on the existing sign route; `publicKeys?scheme=`; the error split; the `witness` object; the one-off types; `PQ_VRF_PROOF`; and, in a separable part, the two threshold phases `PQ_THRESHOLD_RESERVE` and `PQ_THRESHOLD_SIGN` |
-| DV profile | [ObolNetwork/distributed-validator-specs](https://github.com/ObolNetwork/distributed-validator-specs) | roles, lock pins, the `orbit-v0` layout, round-1 contexts and quorums, commitment proofs, the VC to charon surface, the partial format, signer rules, vectors |
-| Keystores | [ethereum/keymanager-APIs](https://github.com/ethereum/keymanager-APIs) | import of ERC-8519 keystores, and optionally threshold keystores; EIP-8559 in `slashing_protection`; 40 B keys in list and delete |
+| Core | [ethereum/remote-signing-api](https://github.com/ethereum/remote-signing-api), draft [#40](https://github.com/ethereum/remote-signing-api/pull/40) | typed leanXMSS signing for a whole key; new `type` values on the existing sign route; `publicKeys?scheme=`; the error split; the `witness` object; the one-off types; `PQ_VRF_PROOF`; and, in a separable part, the two threshold phases `PQ_THRESHOLD_RESERVE` and `PQ_THRESHOLD_SIGN` |
+| DV profile | [ObolNetwork/distributed-validator-specs](https://github.com/ObolNetwork/distributed-validator-specs), draft [#17](https://github.com/ObolNetwork/distributed-validator-specs/pull/17) | roles, lock pins, the `orbit-v0` layout, round-1 contexts and quorums, commitment proofs, the VC to charon surface, the partial format, signer rules, vectors |
+| Keystores | [ethereum/keymanager-APIs](https://github.com/ethereum/keymanager-APIs), draft [#101](https://github.com/ethereum/keymanager-APIs/pull/101) | import of ERC-8519 keystores, and optionally threshold keystores; EIP-8559 in `slashing_protection`; 40 B keys in list and delete |
 
 **Why the threshold phases go in the core API.** A distributed-signing profile was proposed to the remote-signing API
 before and closed (remote-signing-api #29). For BLS that is a deployment choice: a share signs in one call, like a
