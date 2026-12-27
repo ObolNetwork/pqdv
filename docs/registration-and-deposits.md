@@ -1,11 +1,35 @@
 # Registration and deposits for post-quantum validators
 
-*December 2026. Written against EIP-8483, consensus-specs #5987, and **EIP-8394 as ethereum/EIPs#12968 revises it**
-(an open draft, head `d5a394b6`, 12-18). We take that revision as the de facto deposit design. Anything that depends on
-it is provisional until the PR merges and the contract has an address and bytecode. This is our working model,
-including for charon, and it is meant to become operator guides later.*
+*December 2026. Written against EIP-8483, consensus-specs v1.7.3 (Izar) and #5987, and **EIP-8394 as
+ethereum/EIPs#12968 revises it** (an open draft, head `d5a394b6`, 12-18). Izar's devnet deposits are unsigned
+([below](#devnet-deposits-unsigned)). The signed revision is the deposit design we'd like for mainnet, and the rest of
+this doc describes it. Anything that depends on it is provisional until the PR merges and the contract has an address
+and bytecode, and charon's tooling for it stays off behind a flag. This is our working model, including for charon,
+and it is meant to become operator guides later.*
+
+## Devnet deposits: unsigned
+
+In consensus-specs v1.7.3 a deposit carries no signature: its 48 B `pubkey` is `0x00×8 ‖ XMSS key`, its `signature`
+field holds the VRF root and zero bytes, and the CL checks nothing. The last 20 bytes of the withdrawal credentials
+become the validator's execution address, and a deposit to a key already in the registry tops it up. There is no
+preregistration either. So nothing binds a key to its withdrawal address before its first deposit lands: anyone who
+sees a deposit can send one first with their own credentials, and the victim's deposit tops up their validator. A
+reorg that drops the first deposit reopens the race.
+
+Until a binding exists again, our tooling guards against it:
+- send deposits through a private transaction RPC or builder, never the public mempool;
+- fund a new key with a small first deposit, and send the rest only once it is finalised and the beacon node shows the
+  key with your execution address;
+- `charon alpha test registration --request izar-deposit` fails a key that the beacon node already knows, or has
+  pending, with another execution address, warns while the key's first deposit isn't finalised, and writes the
+  unsigned deposits (`--write`).
+
+Details are in charon's
+[`docs/pqdv.md`](https://github.com/ObolNetwork/charon/blob/oisin/pqdv/docs/pqdv.md#consensus-specs-v173).
 
 ## The pieces
+
+Registrations are live on devnets. The deposit, preregistration and top-up rows are the signed revision.
 
 | Step | What it does | Signed by | Sent by |
 |---|---|---|---|
@@ -22,8 +46,8 @@ digest to match. A top-up needs the word to be one. The word stays one after the
 it, and keys that EIP-8483 forwards before the fork are marked occupied too.
 
 Two consequences shape everything below.
-- **Deposits are signed again, and they bind the destination.** As with BLS today, only the key holder can make a
-  deposit message. A front-run deposit with other credentials now reverts instead of silently turning your stake into
+- **Deposits would be signed again, and bind the destination.** As with BLS today, only the key holder can make a
+  deposit message. A front-run deposit with other credentials reverts instead of silently turning your stake into
   a top-up.
 - **One binding per key.** The message names the withdrawal credentials, so each different destination is a
   different message, and one leaf must never sign two messages. A second binding at a spare leaf is safe
@@ -54,7 +78,7 @@ POP_DOMAIN    = keccak256("PQ validator deposit v1")
 
 The calls use one-byte selectors, not a Solidity ABI, and there's no fee. Notes on the fields:
 - `vrf_material` is 40 opaque bytes, the second half of EIP-8483's `pq_data`, whose intended use is VRF data. For
-  us that's the key's 40 B VRF root (pq-orbit); the EIP itself doesn't call it a root.
+  us that's the key's 40 B VRF root (Izar); the EIP itself doesn't call it a root.
 - The sweep threshold is signed here, in gwei as 8 bytes. EIP-8483 carries it unsigned, as 2 bytes of whole ETH.
 - The registry slot of a key is `keccak256(keccak256("PQ validator key occupancy") ‖ pubkey)`, read with
   `eth_getStorageAt`, which tells all three states apart.
@@ -70,13 +94,17 @@ Each key reserves a few leaves for one-off messages, never used by duties.
 | Leaf | Message | Notes |
 |---|---|---|
 | 0 | migration proof of possession (EIP-8483) | one canonical message per key; signing it again is harmless |
-| 1 | **deposit binding**: the EIP-8394 deposit or preregistration message (one signature serves both calls) | one per key; re-signing identical bytes is harmless; the leaf record refuses a different one |
-| 2 | voluntary exit | one canonical message: fixed domain, epoch fixed to the PQ fork epoch |
+| 1 | **deposit binding**: the EIP-8394 deposit or preregistration message (one signature serves both calls) | dormant by default: no consumer at v1.7.3. One per key; re-signing identical bytes is harmless; the leaf record refuses a different one |
+| 2 | voluntary exit | dormant by default: Izar has no voluntary exits, and validators exit with an EL withdrawal request. One canonical message: fixed domain, epoch fixed to the PQ fork epoch |
 | 3+ | spare | a re-bind only behind an explicit flag (backlog), with the warning above |
 
 A different withdrawal address, sweep threshold, chain or contract means a different message at leaf 1. The answer
 is a new key, or the re-bind flag on the backlog. Re-signing the identical binding, for example to rebuild a lost
 file, gives the same bytes and is allowed.
+
+Nothing signs leaves 1 and 2 unless dormant one-offs are enabled explicitly (`--enable-dormant-one-offs`, or
+`--pq-enable-dormant-one-offs` at creation). The leaves stay reserved, and key generation still precomputes their
+round 1.
 
 The leaf record of the one-off region is a separate guard partition. It travels with the key share used for one-off
 signing, which may be a cold copy. Signing one-offs always uses that same record.
@@ -94,7 +122,8 @@ flowchart TD
 ```
 
 - **Bound at creation.** If the withdrawal credentials (by default the cluster lock's), the sweep threshold and the
-  contract address are known, cluster creation also signs the deposit binding.
+  contract address are known, cluster creation can also sign the deposit binding. Today that is the dealer, with
+  `--pq-deposit-contract` and `--pq-enable-dormant-one-offs`; by default keys are unbound.
 - **Unbound (the "no deposit" mode).** If they aren't known yet, the key, its public data and its migration proof are
   made, but no binding. The binding is signed later, once the destination is chosen. It can then be sent as a
   preregistration, which reserves the key with no ETH, and anyone can fund it later with the finalize call. That
@@ -109,8 +138,9 @@ flowchart TD
 ## Signing a one-off: three ways
 
 All three use the same request and partial formats, and every share checks the message against the policy and its own
-one-off record before it signs. The commands below are built on charon's PQ development branches
-(`oisin/pq-test-registration` and `oisin/pq-deposit`) for EIP-8394 deposits as revised by #12968. Keys from the dealer
+one-off record before it signs. The commands below are built on charon's PQ branch
+([`oisin/pqdv`](https://github.com/ObolNetwork/charon/tree/oisin/pqdv)) for EIP-8394 deposits as revised by #12968; the
+deposit binding commands need `--enable-dormant-one-offs`. Keys from the dealer
 (`charon create cluster --pq --dealer`) and from the PQ DKG come with their one-off records and precomputed round-1
 randomness, so a fresh key needs no override. The level-2 p2p ceremony and the Obol API endpoints are still stubs.
 
@@ -126,7 +156,7 @@ flowchart LR
 ```
 
 1. **Local, all shares on one machine.** For a single-entity setup, such as a dealer on a cold machine.
-   `charon alpha pq deposit sign --offline --validator-private-keys ks0,ks1,ks2 --deposit-contract 0x…` signs the
+   `charon alpha pq deposit sign --offline --enable-dormant-one-offs --validator-private-keys ks0,ks1,ks2 --deposit-contract 0x…` signs the
    deposit binding with each share and combines on the spot. Each share updates its own one-off record.
    `charon create registration --validator-private-keys …` does the same for the EIP-8483 proof of possession.
 2. **Remote, synchronous.** Like `charon alpha proposer edit`: the operators run the command together, and their charon
@@ -154,6 +184,9 @@ A loudly named developer flag overrides the record checks.
   preregister and finalize.
 
 ## Submitting, then depositing
+
+This is the flow under the signed revision. For Izar's unsigned devnet deposits, use the guards in
+[Devnet deposits: unsigned](#devnet-deposits-unsigned) instead.
 
 ```mermaid
 sequenceDiagram
@@ -196,7 +229,7 @@ Step 4 is only advice for now: a top-up check against the validator's credential
 
 What EIP-8394 as revised eliminates:
 
-| Attack, under unsigned deposits | Now |
+| Attack, under unsigned deposits | With the revision |
 |---|---|
 | **Front-run an unbound key:** anyone deposits 1 ETH with their own credentials first, and your stake tops up their validator | a deposit needs the key's signature over the credentials, and your deposit to a used key reverts |
 | **Operator front-run:** the key holder deposits first with their own credentials, and the pool's deposit becomes a top-up | the pool's deposit reverts and the pool keeps its ETH. The operator gains nothing |
@@ -227,7 +260,7 @@ What remains:
   - an expired binding could be resubmitted by anyone.
 
   Safe use needed a private relay, a finality wait and careful checks. EIP-8205 was declined for Hegota, and
-  consensus-specs #5869 (open) removes it. Charon's provisional EIP-8205 path was removed rather than kept as a
+  consensus-specs v1.7.3 removed it (#6056). Charon's provisional EIP-8205 path was removed rather than kept as a
   legacy format: two formats competing for one sign-once leaf would be a trap.
 - **The original EIP-8394** (before #12968): a queue-based contract with a fee and a 1 ETH minimum. Deposits were
   signed over (chain, key, metadata, credentials), with 36 B keys, but there was no key registry, and the CL could
@@ -243,10 +276,9 @@ What remains:
   - a three-state occupancy lookup, also requested in review;
   - splitting each registry entry over two slots, since 32-byte slot keys give 128-bit collision resistance against
     a 160-bit target.
-- **Key format.** #12968's text encodes the key as `root ‖ P` with a little-endian leaf index, as leanVM 0.24 and
-  charon's tlxmss pin do. EIP-8483 on main has moved to the lean-xmss spec format: `P ‖ root`, a big-endian index,
-  the `leanXMSS:160-v1` context and a new verifier ABI. The next pq-orbit devnet is expected to use the newer format, and
-  tlxmss and charon move to it then; until their pin moves they sign the 0.24 format.
+- **Key format.** #12968's text encodes the key as `root ‖ P` with a little-endian leaf index, as leanVM 0.24 did.
+  EIP-8483 on main, consensus-specs and our tools (tlxmss and charon at leanVM `bindings-v0.26.0`) use the lean-xmss
+  format: `P ‖ root`, a big-endian index, the `leanXMSS:160-v1` context. #12968 needs the same change.
 - EIP-8483's per-target consolidation cap (63 in the deposit-cli) needs confirming against the final contract.
 - Upstream: the validator guide should say to top up only finalised validators with known credentials, and to check
   the registry word before funding.

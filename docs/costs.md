@@ -31,7 +31,7 @@ Time is set by upload, unless round trips are slow. A 3-year key takes about 2 h
   hide them until compute is the limit (measurements below).
 - **A ceremony has a deadline.** Validators that aren't registered by the fork are exited, and a ceremony runs for hours
   ([`pq-fork.md`](pq-fork.md#registration-and-the-fork)).
-- **What sets the leaf count** is the fork: how often a validator signs, and how large its stake can be. pq-orbit's
+- **What sets the leaf count** is the fork: how often a validator signs, and how large its stake can be. Izar's
   capped attester set and 8,192 ETH maximum keep it small; faster finality would multiply it
   ([`history/asks-and-cadence-2026-12.md`](history/asks-and-cadence-2026-12.md)).
 

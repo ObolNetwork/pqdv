@@ -2,9 +2,9 @@
 
 *December 2026. Describes charon's experimental branch
 [`oisin/pqdv`](https://github.com/ObolNetwork/charon/tree/oisin/pqdv) and
-[tlxmss](https://github.com/ObolNetwork/tlxmss), for pq-orbit. Formats are v0 and change freely until something runs
-on a public devnet. The call-by-call interface for validator clients and remote signers is in
-[`signer-api.md`](signer-api.md).*
+[tlxmss](https://github.com/ObolNetwork/tlxmss), for Izar (consensus-specs v1.7.3, orbit included). Formats are v0 and
+change freely until something runs on a public devnet. The call-by-call interface for validator clients and remote
+signers is in [`signer-api.md`](signer-api.md).*
 
 ## Roles
 
@@ -26,7 +26,8 @@ computes every hash-chain value jointly and publishes each one masked by a thres
 Signing then hashes no secret:
 
 1. **Round 1: randomness.** At slot 20 of epoch E, each VC posts its round-1 shares for E + 1's duties, one per QBFT
-   round 0..K and quorum: 240 B per attestation at 3-of-4 with K = 3. The shares ride on charon's QBFT **COMMIT**
+   round 0..K and quorum: 240 B per attestation at 3-of-4 with K = 3, each masked under a context derived from the
+   tag `threshold-leanxmss/v1` and the duty. The shares ride on charon's QBFT **COMMIT**
    messages, so the combined randomness ρ forms only once the cluster has locked the duty data. charon checks ρ
    against the leaf's commitment. If a quorum committed without enough shares, a post-decision round 0 covers it, and
    only a node holding the decision certificate releases.
@@ -66,17 +67,19 @@ verify it once and seal the commitments instead.
 Each leaf signs once, so every operator must place duties on leaves the same way. A layout does that
 deterministically (tlxmss `src/layout.rs`, charon `eth2util/dvlayout`):
 
-| Leaves | `gasper-v0` (the `pq` branch) | `orbit-v0` (pq-orbit) |
+| Leaves | `gasper-v0` (the `pq` branch) | `orbit-v0` (Izar) |
 |---|---|---|
 | 0 | proof of possession (EIP-8483) | the same |
-| 1 | deposit binding (EIP-8394 as revised) | the same |
-| 2 | voluntary exit | the same |
+| 1 | deposit binding (EIP-8394 as revised) | the same, dormant by default |
+| 2 | voluntary exit | the same, dormant by default |
 | 3 and up | spare one-offs, to 255 | spare one-offs, to 15 |
 | 2²⁴ + (e − e₀) | the attestation of epoch e | the same, for core and orbit keys alike |
 | 2³⁰ + class × 2¹⁶ | proposer, proposer preferences, PTC, aggregates | proposer, proposer preferences, PTC; no aggregates |
 
 - **One-offs have fixed leaves.** The proof of possession and the exit are canonical messages, so re-signing is
-  idempotent. The deposit binding is signed once. Spare leaves take only an explicit re-bind. Details are in
+  idempotent. The deposit binding is signed once. Spare leaves take only an explicit re-bind. Izar has no consumer for
+  leaves 1 and 2 (its deposits are unsigned, and validators exit with an EL withdrawal request), so they stay reserved
+  and sign nothing unless explicitly enabled. Details are in
   [`registration-and-deposits.md`](registration-and-deposits.md#fixed-one-off-leaves).
 - **Every orbit-v0 key gets the epoch-indexed attestation window,** and signs an epoch's leaf only when selected. A
   counter sized for expected orbit draws has about even odds of running out over a key's life, and breaks under
@@ -118,24 +121,31 @@ A PQ threshold key tolerates fewer compromised operators than a BLS key of the s
 | 3-of-4 | 3 | 2 |
 | 5-of-7 | 5 | 3 |
 
-Key generation aborts if any party deviates, runs with no dealer and no coordinator, and erases its MPC keys at the
-end.
+The key ceremony aborts if any party deviates, runs with no dealer and no coordinator, and erases its MPC keys at the
+end. A trusted dealer (`charon create cluster --pq --dealer`, `tlxmss deal`) sees every secret and is only for
+disposable keys; the lock records each key's origin, and the DKG stays the default.
 
 ## Transport and identity
 
-All of charon's p2p links negotiate hybrid TLS 1.3 with X25519MLKEM768, so recorded key-generation traffic stays
-confidential against a future quantum computer. That has to be in place before any PQ key ceremony runs. Peer
-identities are still secp256k1. A forged identity is one more faulty peer, which QBFT tolerates, so post-quantum node
-identities (ML-DSA) are wanted but not urgent.
+charon's PQ branch requires hybrid TLS 1.3 with X25519MLKEM768 on every p2p link by default, with no Noise and no
+classical fallback, so recorded key-generation traffic stays confidential against a future quantum computer. That has to
+be in place before any PQ key ceremony runs. Released charon already negotiates X25519MLKEM768 by default on TCP and
+QUIC, through Go's TLS defaults, but an active attacker could still force the Noise fallback. Peer identities are still
+secp256k1. A forged identity is one more faulty peer, which QBFT tolerates, so post-quantum node identities (ML-DSA) are
+wanted but not urgent.
 
 ## Readiness
 
 `TestPQDVReadiness` in charon runs a 3-of-4 cluster in process: the PQ DKG for 32 `orbit-v0` keys, four charon nodes
-with QBFT, a pq-orbit beacon mock and four mock PQ VCs holding shares, over full 32-slot epochs on the wall clock with
+with QBFT, an Izar beacon mock and four mock PQ VCs holding shares, over full 32-slot epochs on the wall clock with
 Gloas timing. One node crashes mid-duty and restarts, and in the next epoch another node is offline. Every
 attestation combined and verified before its deadline at every node that was up, and no leaf was opened for two
 roots. At 8 s slots, the combined signature landed at 2.11 s from slot start at p50 and 3.22 s at most, against a
 4.4 s deadline.
+
+On our [public fork of Silver](https://github.com/ObolNetwork/pq-silver/tree/distributed-mode-devnet1), an Izar client,
+a prototype distributed mode signs as one share against a stand-in middleware, and Silver's own verifier accepts the
+combined signatures.
 
 Not yet: `charon run` wiring, a real validator client, a devnet, and duties other than attestations.
 
