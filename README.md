@@ -6,6 +6,18 @@ the key gets registered. The reference code is [tlxmss](https://github.com/ObolN
 library, and charon's experimental [`oisin/pqdv`](https://github.com/ObolNetwork/charon/tree/oisin/pqdv) branch. Both
 are research code with no audit.
 
+**Is it viable? Yes, and it's well along.**
+- charon's duty path already runs with leanXMSS. A real PQ validator client (`silver-vc`, on our Silver fork) attests
+  through charon in charon's readiness test, through a mid-duty restart and an offline node.
+- A signature costs about 18 ms of CPU at a validator client and 9 ms in charon (medians).
+- In process, the combined signature lands about 110 ms after the validator client asks for attestation data.
+- Izar caps attesters at 8,192 an epoch, about 256 attestations a slot network-wide, so per-node signing load stays
+  small.
+- The real cost is key generation, once per key: [`docs/costs.md`](docs/costs.md).
+
+Numbers and sources:
+[charon `docs/pqdv.md`](https://github.com/ObolNetwork/charon/blob/oisin/pqdv/docs/pqdv.md#is-charon-ready-for-post-quantum-ethereum).
+
 ## The design
 
 **The key.** At the post-quantum fork, **Izar**, every validator signs with one single-layer **leanXMSS** key: a Merkle
@@ -58,8 +70,8 @@ upstream drafts are [remote-signing-api#40](https://github.com/ethereum/remote-s
 |---|---|
 | **tlxmss** | dealerless key generation at 2-of-3, 3-of-5 and 3-of-4; a trusted dealer for disposable keys (`tlxmss deal`); one-off records and round 1 precomputed at key generation; PRAWNS signing; `gasper-v0` and `orbit-v0` layouts; a threshold keystore and an SSZ public cache; a signer that takes commitments by proof; EIP-8559 export and import; a C interface |
 | **charon** | `charon alpha pq dkg` over charon's p2p, and a dealer mode (`charon create cluster --pq --dealer`); signing with round 1 on COMMIT; combining from public data; restart fences; cold one-off signing (`charon create registration`, `charon alpha pq deposit`) and a read-only `charon alpha test registration`; hybrid post-quantum TLS required on all p2p links |
-| **Readiness** | an in-process 3-of-4 cluster signs every attestation over two full epochs, through a mid-duty restart and with a node offline; on a public fork of Silver, an Izar client, Silver's own verifier accepts the combined signatures of a prototype distributed mode ([`docs/dv-architecture.md`](docs/dv-architecture.md#readiness)) |
-| **Not yet** | `charon run` wiring, a real validator client, a public devnet, duties other than attestations |
+| **Readiness** | an in-process 3-of-4 cluster signs every attestation over two full epochs, through a mid-duty restart and with a node offline, with combined signatures landing about 110 ms after the VC's request. A real PQ validator client, `silver-vc --distributed` on our [public Silver fork](https://github.com/ObolNetwork/pq-silver/tree/distributed-mode-devnet1), attests through charon in the same test ([`docs/dv-architecture.md`](docs/dv-architecture.md#readiness)) |
+| **Not yet** | `charon run` wiring (the scheduler, deadlines and broadcast; the duty path is built), a public devnet, duties other than attestations |
 
 Formats are v0 and change without migrations until something runs on a public devnet. tlxmss and charon are pinned to
 leanVM `bindings-v0.26.0`, the lean-xmss format of leanVM 0.25 and later: 40 B `P ‖ root` keys, 2,264 B signatures with
@@ -71,8 +83,8 @@ Done: the devnet leanXMSS format across tlxmss, charon and the keystore ERC; dea
 tooling over files between cold machines (the p2p ceremony and the Obol API transport are stubs); a PQ validator mock
 over full epochs.
 
-1. **The first devnet with a DV on it:** `charon run` wiring, a PQ-capable validator client against charon, and a
-   trial of the round-1 carrier on real duties.
+1. **The first devnet with a DV on it:** `charon run` wiring and a trial of the round-1 carrier on real duties. A
+   PQ-capable validator client (Silver's) already attests through charon in the readiness test.
 2. **External validators:** devnets that outside operators can join.
 3. **Then:** proposals, PTC and proposer preferences; EIP-8559 files from charon's tools; a threshold security proof for
    single-layer keys; audit and hardening. For production we may use tlxmss, or another implementation: Project
@@ -85,8 +97,9 @@ finality lags.
 
 ## Open questions
 
-- **A path to a new key.** When a key's leaves run low or its operators change, today's only route is a new validator
-  plus a consolidation. A cheap rotation would help every staker.
+- **A path to a new key.** When a key's leaves run low or its operators change, the route at Izar is a new validator
+  plus a consolidation. EIP-8581 (Draft, December 2026) proposes rotating a validator's XMSS key from its execution
+  address without exiting. That would also let a solo validator move into a DV with a fresh dealerless key.
 - **Timing.** When Izar forks, and so how long clusters have to run their ceremonies after EIP-8483 goes live.
 - **Signed deposits.** Whether the EIP-8394 revision of #12968, or something like it, replaces unsigned deposits. Its
   contract address is part of every deposit binding, and it, the caps and a possible minimum deposit are still open.
@@ -118,7 +131,9 @@ design is explained for a wider audience in
 [^prawns]: Boneh, Bünz, Justin D., Litchev, Nazirkhanova. *PRAWNS: Threshold Hash-Based Signatures from Threshold PRFs*. IACR ePrint 2026/2142. <https://eprint.iacr.org/2026/2142>
 
 Also: Kondi, Kumar, *A Black-Box Impossibility Result for Threshold Signing Standard Hash-Based Signatures*, IACR
-ePrint 2026/2194 <https://eprint.iacr.org/2026/2194> · consensus-specs v1.7.3 Izar
+ePrint 2026/2194 <https://eprint.iacr.org/2026/2194>. It rules out key generation that hashes secrets in the clear.
+Ours hashes inside MPC, and PRAWNS signing hashes no secret, so it doesn't apply to this design
+([`docs/prawns.md`](docs/prawns.md#5-kondikumar-why-the-hashing-must-be-inside-mpc)) · consensus-specs v1.7.3 Izar
 <https://github.com/ethereum/consensus-specs/tree/v1.7.3/specs/izar> · leanXMSS
 <https://github.com/ethereum/lean-xmss> · *EIP-8483: Post-Quantum Material Registration* (Draft, EIPs PR #12609) ·
 EIP-8394 as revised by <https://github.com/ethereum/EIPs/pull/12968> · *EIP-8559* (Draft, leaf-record interchange)

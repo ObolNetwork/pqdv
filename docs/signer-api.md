@@ -425,7 +425,7 @@ option in the Prysm, Nimbus or Lodestar docs, which matters for a signer that ho
   cache root in the lock, the selections endpoint with commitment proofs in its results, the `Eth-DV-Selections`
   header for attestations, partials through the submit endpoint, combining from public data only, and restart
   fences. Attestations only, in an in-process 3-of-4 readiness test over full epochs with a restart and an offline
-  node ([`dv-architecture.md`](dv-architecture.md#readiness)); not yet wired to a real VC. Cold one-off signing over
+  node ([`dv-architecture.md`](dv-architecture.md#readiness)), with mock VCs or a real `silver-vc --distributed`. Cold one-off signing over
   files, with round 1 made at key generation (§4.8); the p2p ceremony and the Obol API transport are stubs.
 - `charon alpha validator config` for keystore VCs (charon main).
 

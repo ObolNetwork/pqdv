@@ -143,11 +143,15 @@ attestation combined and verified before its deadline at every node that was up,
 roots. At 8 s slots, the combined signature landed at 2.11 s from slot start at p50 and 3.22 s at most, against a
 4.4 s deadline.
 
-On our [public fork of Silver](https://github.com/ObolNetwork/pq-silver/tree/distributed-mode-devnet1), an Izar client,
-a prototype distributed mode signs as one share against a stand-in middleware, and Silver's own verifier accepts the
-combined signatures.
+A real PQ validator client runs in the same test. `silver-vc --distributed`, from our
+[public fork of Silver](https://github.com/ObolNetwork/pq-silver/tree/distributed-mode-devnet1) (an Izar client),
+attests through charon's validator API in place of the mock VC. charon and Silver compute the same signing roots. With
+Silver on the restarted node, all 48 attestations combined and verified in time: 2.10 s p50 and 3.17 s at most from
+slot start, at 8 s slots (December 2026). Per signature, a validator client spends about 18 ms of CPU for one quorum
+and charon about 9 ms to combine (medians, tlxmss `signing_step_timings`).
 
-Not yet: `charon run` wiring, a real validator client, a devnet, and duties other than attestations.
+Not yet: `charon run` wiring (the PQ scheduler, deadlines and broadcast), a multi-host devnet, every node on a real
+validator client, and duties other than attestations.
 
 [^prawns]: Boneh, Bünz, Justin D., Litchev, Nazirkhanova. *PRAWNS: Threshold Hash-Based Signatures from Threshold
     PRFs*. IACR ePrint 2026/2142. <https://eprint.iacr.org/2026/2142>
