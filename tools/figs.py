@@ -734,6 +734,122 @@ def attestation_timing(path):
                   (B, 'broadcast')], label_w=330)
 
 
+def hot_path(path):
+    """An attestation's hot path once the VC has the data: solo BLS, a BLS DV and a PQ DV (3-of-4), in ms.
+    CPU, medians, all measured 2026-12-29 on one AMD Ryzen 5 3600 (12 threads), shared with other jobs:
+    - BLS (herumi via charon tbls, Go benchmark, 3 runs): sign 0.41 ms, verify 1.16 ms (a partial 1.13 ms),
+      threshold aggregate of 3 partials 0.35 ms. charon verifies its VC's partial (validatorapi), each peer partial
+      (parsigex) and the aggregate (sigagg).
+    - PQ (tlxmss signing_step_timings, release, 3 runs, 64 leaves): round 2 for the first quorum, with the randomizer
+      search and the durable leaf record, 24.3 ms; each further quorum 0.15 ms (scratch run; no second write);
+      combine 10.5 ms; verify 0.042 ms. Quieter runs earlier gave 16-18 ms and 8-9 ms.
+    - Network: one hop is half the RTT; serialising a partial at 100 Mbps is 0.008 ms (96 B) or 0.18 ms (2,264 B).
+    - Context strip: charon readiness test at 12 s slots on the same host family (mock VCs asking at the due time):
+      combined 3.10 s p50, 4.26 s max, against charon's 6.6 s deadline."""
+    SIGN, HOP, CHARON = SERIES[0], SERIES[1], SERIES[2]
+    bls_sign, bls_ver, bls_agg = 0.41, 1.13, 0.35
+    bls_ver_agg = 1.16
+    pq_r2 = 24.3 + 2 * 0.15                          # first quorum + two more, as a duty lists up to 3
+    pq_comb = 10.5 + 0.042
+    ser_bls, ser_pq = 96 * 8 / 100e6 * 1e3, 2264 * 8 / 100e6 * 1e3
+
+    def bls_dv(rtt):
+        t = 0.0
+        segs = []
+        for d, c in [(bls_sign, SIGN), (bls_ver, CHARON), (rtt / 2 + ser_bls, HOP), (bls_ver + bls_agg + bls_ver_agg, CHARON)]:
+            segs.append((t, t + d, c))
+            t += d
+        return segs, t
+
+    def pq_dv(rtt):
+        t = 0.0
+        segs = []
+        for d, c in [(pq_r2, SIGN), (rtt / 2 + ser_pq, HOP), (pq_comb, CHARON)]:
+            segs.append((t, t + d, c))
+            t += d
+        return segs, t
+
+    lanes = [('Solo validator, BLS', [(0, bls_sign, SIGN)], bls_sign)]
+    for rtt, head in [(35, '35 ms RTT (typical mainnet cluster)'), (140, '140 ms RTT, the slow tail')]:
+        lanes.append((head, None, None))
+        segs, tot = bls_dv(rtt)
+        lanes.append(('BLS distributed validator', segs, tot))
+        segs, tot = pq_dv(rtt)
+        lanes.append(('PQ distributed validator', segs, tot))
+
+    w, L, R = 1000, 260, 90
+    pw = w - L - R
+    lane_h, T = 26, 88
+    xmax = 120.0
+    X = lambda v: L + pw * min(max(v, 0), xmax) / xmax
+    top_bottom = T + lane_h * len(lanes)
+    strip_T = top_bottom + 92
+    strip_lanes = 2
+    sxmax = 12.0
+    SX = lambda v: L + pw * min(max(v, 0), sxmax) / sxmax
+    strip_bottom = strip_T + lane_h * strip_lanes
+    h = strip_bottom + 96
+    s = Svg(w, h)
+    s.text(16, 26, 'A PQ distributed validator adds about 30 ms to an attestation, against seconds of slack', size=15,
+           fill=INK, weight='bold')
+    s.text(16, 44, 'Hot path once the validator client has the data. 3-of-4, CPU medians on one desktop CPU, one hop is '
+           'half the RTT.', size=11, fill=MUTED)
+    s.text(16, 59, 'Publishing to the beacon node is the same for all three and not shown.', size=11, fill=MUTED)
+    v = 0
+    while v <= xmax + 1e-9:
+        s.line(X(v), T - 6, X(v), top_bottom, stroke=GRID)
+        s.text(X(v), top_bottom + 16, f'{v:.0f} ms', size=10, fill=MUTED, anchor='middle')
+        v += 20
+    for i, (label, segs, tot) in enumerate(lanes):
+        y = T + i * lane_h
+        if segs is None:
+            s.text(16, y + lane_h * 0.68, label, size=11.5, fill=INK, weight='bold')
+            continue
+        s.text(16, y + lane_h * 0.66, label, size=11, fill=INK2)
+        for x0, x1, col in segs:
+            wpx = X(x1) - X(x0)
+            if wpx >= 3:
+                s.rect(X(x0) + 1, y + 5, wpx - 2, lane_h - 10, col, rx=3)
+            else:
+                s.rect(X(x0), y + 5, max(wpx, 1.2), lane_h - 10, col, rx=0)
+        s.text(X(tot) + 6, y + lane_h * 0.66, f'{tot:.1f} ms' if tot < 10 else f'{tot:.0f} ms', size=10.5, fill=INK,
+               weight='bold')
+    lx = L
+    for col, lab in [(SIGN, 'validator client signs'), (HOP, 'one network hop'), (CHARON, 'charon verifies or combines')]:
+        s.rect(lx, top_bottom + 30, 14, 10, col, rx=2)
+        s.text(lx + 19, top_bottom + 39, lab, size=10.5, fill=INK2)
+        lx += 34 + 6.2 * len(lab)
+
+    s.text(16, strip_T - 22, 'The same against a 12 s slot (seconds)', size=11.5, fill=INK, weight='bold')
+    v = 0
+    while v <= sxmax + 1e-9:
+        s.line(SX(v), strip_T - 6, SX(v), strip_bottom, stroke=GRID)
+        s.text(SX(v), strip_bottom + 16, f'{v:g} s', size=10, fill=MUTED, anchor='middle')
+        v += 1
+    for vx, vl in [(3.0, 'attestation due 3 s'), (6.6, "charon's deadline 6.6 s")]:
+        s.line(SX(vx), strip_T - 10, SX(vx), strip_bottom + 4, stroke=INK2, width=1.5, dash='5,4')
+        s.text(SX(vx) + 4, strip_T - 8, vl, size=10, fill=INK2)
+    y = strip_T
+    s.text(16, y + lane_h * 0.66, 'Readiness test, 12 s slots (measured)', size=11, fill=INK2)
+    s.rect(SX(0) + 1, y + 5, SX(3.10) - SX(0) - 2, lane_h - 10, MUTED, rx=3, opacity=0.45)
+    mx = SX(4.26)
+    s.add(f'<path d="M{mx-5:.1f},{y+5} L{mx+5:.1f},{y+lane_h-5} M{mx+5:.1f},{y+5} L{mx-5:.1f},{y+lane_h-5}" '
+          f'stroke="{INK}" stroke-width="2"/>')
+    s.text(SX(3.10) - 6, y + lane_h * 0.66, 'combined 3.10 s (p50)', size=10, fill=INK, anchor='end')
+    s.text(mx + 9, y + lane_h * 0.66, '4.26 s worst case', size=10, fill=INK)
+    y = strip_T + lane_h
+    s.text(16, y + lane_h * 0.66, 'PQ DV hot path at 140 ms RTT', size=11, fill=INK2)
+    segs, tot = pq_dv(140)
+    for x0, x1, col in segs:
+        s.rect(SX(3.0 + x0 / 1000), y + 5, max(SX(3.0 + x1 / 1000) - SX(3.0 + x0 / 1000), 1.2), lane_h - 10, col)
+    s.text(SX(3.0 + tot / 1000) + 6, y + lane_h * 0.66, f'{tot:.0f} ms after the due time', size=10, fill=INK)
+    s.text(16, h - 34, 'With real Silver validator clients on all four nodes (8 s slots), the combined signature lands '
+           '835 ms after slot start at the median:', size=10.5, fill=INK2)
+    s.text(16, h - 18, 'Silver signs when the block arrives, not at the due time.', size=10.5, fill=INK2)
+    s.save(path, 'Generated by tools/figs.py hot_path(); BLS from charon tbls benchmarks, PQ from tlxmss '
+                 'signing_step_timings, 2026-12-29, AMD Ryzen 5 3600; the context strip from charon TestPQDVReadiness.')
+
+
 if __name__ == '__main__':
     keys('../docs/history/fig/keys.svg')
     pipeline('../docs/history/fig/pipeline.svg')
@@ -749,4 +865,5 @@ if __name__ == '__main__':
     attestation_timing('../docs/fig/attestation-timing.svg')
     bench_heat_link('../docs/fig/dkg-heat-link.svg')
     bench_heat_keys('../docs/fig/dkg-heat-keys.svg')
+    hot_path('../docs/fig/hot-path-pq-vs-bls.svg')
     print('ok')

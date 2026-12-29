@@ -229,6 +229,33 @@ low end. Data: [`data/dkg-bench/3of4.csv`](../data/dkg-bench/3of4.csv).
 | VC round 2 for one quorum, with the durable leaf record | 18 ms p50, 46 ms p95 | tlxmss `signing_step_timings`, AMD Ryzen 5 3600 shared with other jobs |
 | charon combine from public data | 9 ms p50, 37 ms p95 | same |
 | Verify | 28 µs | same |
+| Each further quorum the VC signs for, at the same leaf | 0.15 ms p50 | tlxmss, same host, 12-29: no second leaf-record write |
+| Combined signature from slot start, 12 s slots | 3.10 s p50, 4.26 s max, against 6.6 s | charon readiness test on the same CPU, 12-29 |
+| The same with real Silver VCs on all 4 nodes, 8 s slots | 835 ms p50, 3.20 s max | 12-29. Silver signs when the block arrives, not at the due time |
+
+**Against BLS on the same CPU: about 30 ms more on the hot path, against seconds of slack.**
+- Once the validator client has the data, a PQ DV attestation takes about 53 ms at 35 ms RTT, against 22 ms for a
+  BLS DV and 0.4 ms for a solo BLS validator. At 140 ms RTT it's 105 ms against 74 ms.
+- The difference is the VC's round 2, which includes the randomizer search and the durable leaf record write, and
+  charon's combine. The network hop is the same, and a 2,264 B partial adds under 0.2 ms at 100 Mbps.
+- Verification is lighter for PQ: 0.04 ms for a leanXMSS signature against 1.16 ms for BLS, and charon checks no
+  signature per partial. That doesn't make the PQ path faster overall, because signing and combining cost more.
+
+![An attestation's hot path: solo BLS, a BLS DV and a PQ DV](fig/hot-path-pq-vs-bls.svg)
+
+| Step | BLS | PQ (PRAWNS) | Source |
+|---|---|---|---|
+| VC signs | 0.41 ms | 24.3 ms first quorum (randomizer search and durable leaf record), +0.15 ms per further quorum | BLS: charon `tbls` (herumi) Go benchmark; PQ: tlxmss `signing_step_timings`. Both 12-29, AMD Ryzen 5 3600 shared with other jobs, medians of 3 runs |
+| charon checks the VC's partial | 1.13 ms (BLS verify) | format checks only | charon `validatorapi` and `parsigex` |
+| One network hop | RTT / 2, +0.008 ms to serialise 96 B | RTT / 2, +0.18 ms to serialise 2,264 B | derived, at 100 Mbps |
+| charon verifies peers' partials and aggregates | 1.13 + 0.35 + 1.16 ms (peer partial, threshold aggregate, verify the aggregate) | 10.5 ms combine + 0.042 ms verify | same benchmarks |
+| QBFT agreement | the same | the same, plus round-1 shares on COMMIT: about 146 B per DV (key, 3 × 20 B shares), ~4.5 KB a COMMIT for 31 DVs a slot | derived from charon's message format |
+
+Quieter runs of the same tlxmss timing gave 16–18 ms for round 2 and 8–9 ms for the combine (the rows above), so these
+figures are on the slow side.
+
+The figure below is older and wider in scope: from the due time it also counts the BN fetch and QBFT's three hops,
+which under Gloas timing finish before the VC asks at 3 s.
 
 ![A DV attestation after its due time](fig/attestation-timing.svg)
 
@@ -247,22 +274,21 @@ signatures, a little cheaper than today's).
   publishes until 55% (6.6 s). Izar has no aggregation: the next proposer includes `SingleAttestation`s directly.
 - **The duty after its due time.** With Gloas timing, charon decides before the validator client asks at 3 s, and ρ
   is ready with the decision. What follows the request is:
-  - the VC's round 2, for up to 3 quorums (about 55 ms at the median);
+  - the VC's round 2: about 25 ms for the first quorum and 0.15 ms for each further one;
   - one network hop (about 70 ms at 140 ms RTT);
   - charon's combine (about 9 ms).
 
-  That's about 0.15 s, a few percent of the window (derived from the measured rows above).
+  That's about 0.1 s, a few percent of the window (derived from the measured rows above).
 - **PQ signing costs about one network hop over BLS.** BLS needs one partial-signature exchange after agreement, and
   so does PRAWNS once round 1 rides on the QBFT COMMIT, plus tens of ms of compute.
 - **The tail is QBFT's, not the signature's.** If QBFT's first round times out, the duty decides about a second later,
   for BLS and PQ alike.
 - **Load is bounded.** Izar caps the attesting set at 8,192 validators an epoch, about 256 attestations a slot across
   the whole network, and a validator signs at most once an epoch. A node with 1,000 validators signs about 31 a slot:
-  about 1.7 s of VC CPU and 0.3 s of charon CPU per 12 s slot, spread over cores (derived).
+  about 0.8 s of VC CPU and 0.3 s of charon CPU per 12 s slot, spread over cores (derived).
 - **Not yet measured:**
   - multiple hosts and real links;
   - a real beacon node;
-  - 12 s slots in the readiness test;
   - mainnet-sized keys loaded in charon;
   - proposals (block plus payload envelope, both on the hot path).
 
