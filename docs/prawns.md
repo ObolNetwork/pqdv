@@ -2,7 +2,9 @@
 
 Source: Boneh, Bünz, Justin D., Litchev, Nazirkhanova, *PRAWNS: Threshold Hash-Based Signatures from Threshold
 PRFs*, IACR ePrint 2026/2142 (received 2026-09-21, preprint, no venue, no code). Page numbers are the paper's.
-Related: Kondi & Kumar, *A Black-Box Impossibility Result for Threshold Signing …*, ePrint 2026/2194.
+Related: Kondi & Kumar, *A Black-Box Impossibility Result for Threshold Signing …*, ePrint 2026/2194. Their result
+rules out key generation that makes hash queries on secrets in the clear, not threshold hash-based signing. Our key
+generation evaluates the hashes inside MPC, and PRAWNS signing hashes no secret ([§5](#5-kondikumar-why-the-hashing-must-be-inside-mpc)).
 
 Labels: **[P]** = stated in PRAWNS, **[KK]** = stated in Kondi–Kumar, **[us]** = our inference for Obol / leanXMSS.
 

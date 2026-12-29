@@ -207,52 +207,64 @@ That is 1.26× 2-of-3 and within 0.24% of our traffic model (1,108,206 B), so a 
 operator. The model replaces pqdv's earlier formula, which was exact only for n = 2t − 1 and understated 3-of-4 at its
 low end. Data: [`data/dkg-bench/3of4.csv`](../data/dkg-bench/3of4.csv).
 
-### Signing in a slot: the charon spike
+### Signing in a slot
 
-**How far the proof of concept is (December 2026).** All of it is local, on our fork; none of it runs on a public chain
-yet.
-- **Library:**
-  - dealerless DKG for 2-of-3, 3-of-5 and 3-of-4;
-  - pruned single-layer keys, and a VRF seed the group knows;
-  - an ERC-2335-shaped share keystore with an SSZ public cache;
-  - a signer API for validator clients, and a C interface.
-- **charon spike:** charon's QBFT decides (signing root, leaf). Each node's round-1 share rides on its COMMIT, then one
-  round-2 exchange produces a standard 1,556 B signature. It runs at 2-of-3 and 3-of-4, with:
+**Status (December 2026).** charon's duty path runs with leanXMSS on its `oisin/pqdv` branch.
+- QBFT decides (signing root, leaf), each node's round-1 share rides on its COMMIT, and one round-2 exchange produces
+  a standard 2,264 B signature.
+- Tested at 2-of-3 and 3-of-4, with:
   - crash tests (any one node down);
   - Byzantine tests (equivocating leaders, bad shares, round changes);
   - checks that no round-1 share leaves before the value is locked, and that no leaf signs twice.
-- **EIP-8483 registration:** the cluster signs the proof of possession at leaf 0, and the PQ registration contract
-  under review for Hegota (ethereum/sys-asm#60) accepts it in a local EVM test.
+- charon's readiness test runs a 3-of-4 cluster over full epochs with a restart and an offline node, with mock PQ
+  validator clients or a real one (`silver-vc --distributed`).
+- None of it runs on a public chain yet.
+
+**Measured:**
+
+| What | Number | How |
+|---|---|---|
+| VC request → combined signature | ~110 ms (p50) | charon readiness test, 3-of-4, 32 validators, 8 s slots, one 12-core host |
+| Combined signature, from slot start | 2.11 s p50, 3.22 s max, against a 4.4 s deadline | same, with a mid-duty restart and an offline node |
+| VC round 2 for one quorum, with the durable leaf record | 18 ms p50, 46 ms p95 | tlxmss `signing_step_timings`, AMD Ryzen 5 3600 shared with other jobs |
+| charon combine from public data | 9 ms p50, 37 ms p95 | same |
+| Verify | 28 µs | same |
 
 ![A DV attestation after its due time](fig/attestation-timing.svg)
 
-**Timings.** The BLS row is measured on a 4-of-6 cluster on Sepolia (co-located, 2.6 ms RTT). The other rows are
-modelled at 35 ms, typical for large mainnet clusters, and at 140 ms, the slow tail. The PQ rows use the spike's
-measured QBFT and signing times (3-of-4, emulated links).
+**Modelled against BLS.** The BLS column is measured on a 4-of-6 cluster on Sepolia (co-located, 2.6 ms RTT). The
+other columns are modelled at 35 ms, typical for large mainnet clusters, and at 140 ms, the slow tail. The PQ columns
+use the spike's QBFT and signing times at the parameters of early December (3-of-4, emulated links; 1,556 B
+signatures, a little cheaper than today's).
 
 | median RTT between operators | BLS (modelled) | PQ, two rounds after agreement | PQ, round 1 on QBFT COMMIT |
 |---|---|---|---|
 | 35 ms | ~94 ms | ~160 ms | ~143 ms |
 | 140 ms | ~304 ms | ~423 ms | ~353 ms |
 
-**Is it worrying? No, for attestations.**
-- **The window is 1.8 s** on the `pq` branch's timing. Attestations are due at 3.0 s and pq-devnet aggregators stop collecting at 4.8 s. Even at
-  140 ms RTT a PQ DV is done in ~0.35–0.42 s.
-- **PQ signing costs about one extra network hop over BLS.** BLS needs one partial-signature exchange after agreement.
-  PRAWNS needs one too, once round 1 rides on the QBFT COMMIT, plus ~50 ms of compute.
-  - The compute is the randomizer grind, the shares, a durable leaf record and a final verify.
-  - The spike's compute includes three fsyncs per node, so there's room to cut it.
-- **Two rounds after agreement cost one more one-way hop** (17–70 ms here). So a scheme that signs in a single exchange
-  after agreement saves at most that over PRAWNS's two-round form. It saves nothing over the COMMIT form.
+**Is it worrying? No.**
+- **The window.** At Izar's Gloas timing, attestations are due at 25% of the slot (3 s at 12 s slots), and charon
+  publishes until 55% (6.6 s). Izar has no aggregation: the next proposer includes `SingleAttestation`s directly.
+- **The duty after its due time.** With Gloas timing, charon decides before the validator client asks at 3 s, and ρ
+  is ready with the decision. What follows the request is:
+  - the VC's round 2, for up to 3 quorums (about 55 ms at the median);
+  - one network hop (about 70 ms at 140 ms RTT);
+  - charon's combine (about 9 ms).
+
+  That's about 0.15 s, a few percent of the window (derived from the measured rows above).
+- **PQ signing costs about one network hop over BLS.** BLS needs one partial-signature exchange after agreement, and
+  so does PRAWNS once round 1 rides on the QBFT COMMIT, plus tens of ms of compute.
 - **The tail is QBFT's, not the signature's.** If QBFT's first round times out, the duty decides about a second later,
   for BLS and PQ alike.
+- **Load is bounded.** Izar caps the attesting set at 8,192 validators an epoch, about 256 attestations a slot across
+  the whole network, and a validator signs at most once an epoch. A node with 1,000 validators signs about 31 a slot:
+  about 1.7 s of VC CPU and 0.3 s of charon CPU per 12 s slot, spread over cores (derived).
 - **Not yet measured:**
-  - real validator clients and beacon nodes;
-  - proposals (block plus payload envelope, both on the hot path);
-  - many validators per node.
-
-  The in-process readiness test since then covers many validators, restarts and an offline node
-  ([`dv-architecture.md`](dv-architecture.md#readiness)).
+  - multiple hosts and real links;
+  - a real beacon node;
+  - 12 s slots in the readiness test;
+  - mainnet-sized keys loaded in charon;
+  - proposals (block plus payload envelope, both on the hot path).
 
 ### Caveats
 
