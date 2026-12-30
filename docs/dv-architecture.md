@@ -146,7 +146,8 @@ The columns:
   - Without it, m operators who hold one term between them can feed the MPC a wrong value. That kills chosen leaves:
     duties fail there, and an abort can hide a signature that secretly succeeded.
   - It doesn't lower the forgery bound: that coalition already sits in every signing quorum.
-  - charon and tlxmss refuse these shapes. Allowing them needs a cryptographer to sign off that the gap is acceptable.
+  - The library refuses these shapes today. 5-of-7 is being enabled with the caveat above; the gap analysis is
+    under external review.
 - **Terms per node** drive key-generation cost:
   - signing terms per node are C(n−1, t−1);
   - MPC terms per node are C(n−1, m).
