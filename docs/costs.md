@@ -294,10 +294,8 @@ signatures, a little cheaper than today's).
 
 ### Caveats
 
-- **5-of-7 and 5-of-6 aren't supported yet.** With 3 corrupt of 7 (or 2 of 6), one signing term's holders can all be
-  corrupt and feed the MPC a wrong value, which breaks the key's integrity at the leaves they pick. A PQ threshold key
-  can be forged by 2 (3-of-4), 3 (5-of-7) or 2 (5-of-6) compromised operators, through the DKG's honest-majority bound
-  or through equivocation at one leaf (see [`dv-architecture.md`](dv-architecture.md#cluster-shapes-and-security)).
+- **Cluster shapes.** Supported, next and refused shapes, with their Byzantine and offline tolerances, are in
+  [`dv-architecture.md`](dv-architecture.md#cluster-shapes-and-security).
 - **No resume.** A failed ceremony restarts from the beginning. Building a key as smaller ceremonies, each restartable
   on its own, would bound the loss.
 - **The vote isn't on a true broadcast.** The unanimous vote at the end of a ceremony runs over point-to-point

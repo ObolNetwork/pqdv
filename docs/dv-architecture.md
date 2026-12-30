@@ -107,23 +107,65 @@ deterministically (tlxmss `src/layout.rs`, charon `eth2util/dvlayout`):
 
 ## Cluster shapes and security
 
-The supported shapes are **3-of-4** (one fault) and 2-of-3 for testing. 5-of-7 is refused for now.
+This is the one place for cluster shapes; other docs link here. **3-of-4 is supported and tested end to end. 4-of-6 is
+the next shape. 3-of-5 and 4-of-7 tolerate two Byzantine operators.**
 
-A PQ threshold key tolerates fewer compromised operators than a BLS key of the same shape:
-- **a hash-only MPC** keeps its secrets only while fewer than half the operators are corrupt;
-- **equivocation is a forgery,** not just a slashing: two signatures at one leaf reveal enough chain values to forge
-  further messages at that leaf, offline. At 64 chains we estimated about 2⁶² hashes for a typical pair and 2⁵⁴ for the
-  easiest 1% ([`tools/two_sig_forgery.py`](../tools/two_sig_forgery.py)). With `f + 1` corrupt operators, consensus
-  safety fails and two quorums can sign two messages at one leaf.
+| Shape | Byzantine tolerated (no forgery) | Corrupt operators to forge (BLS) | Offline tolerated | DKG integrity (n−t+1 > m) | Terms per node (signing / MPC) | Status |
+|---|---|---|---|---|---|---|
+| 2-of-3 | 0 | 1 (2) | 1 | yes | 2 / 2 | tests only |
+| **3-of-4** | **1** | **2** (3) | 1 | yes | 3 / 3 | **supported, tested end to end** |
+| 3-of-5 | **2** | 3 (3) | 1 | yes | 6 / 6 | DKG measured; not run through charon |
+| 4-of-5 | 2 | 3 (4) | 1 | **no** (gap) | 4 / 6 | refused |
+| **4-of-6** | 1 | 2 (4) | **2** | yes | 10 / 10 | **next**: the DKG accepts it; not run through charon |
+| 5-of-6 | 2 | 3 (5) | 1 | **no** (gap) | 5 / 10 | refused |
+| 4-of-7 | **2** | 3 (4) | **2** | yes | 20 / 20 | the DKG accepts it; measured in earlier two-layer runs, not this port |
+| 5-of-7 | 2 | 3 (5) | 2 | **no** (gap) | 15 / 20 | refused |
+| 7-of-10 | 3 | 4 (7) | 3 | **no** (gap) | 84 / 126 | refused |
 
-| Cluster | BLS: compromised operators to forge | PQ threshold key: compromised operators to forge |
-|---|---|---|
-| 3-of-4 | 3 | 2 |
-| 5-of-7 | 5 | 3 |
+**How the columns are computed.** Each row has n operators and threshold t, with these quantities:
+- m = ⌊(n−1)/2⌋, the hash-only MPC's honest-majority bound;
+- Q = ⌈2n/3⌉, charon's QBFT quorum.
+
+The columns:
+- **Byzantine tolerated** = min(t − 1, m, max(2Q − n − 1, 2t − n − 1)). It's the largest number of corrupt operators
+  that can't produce a forgery.
+  - **t − 1, the threshold.** Fewer than t operators can't sign.
+  - **m, the key ceremony.** m + 1 operators corrupted during key generation, or holding its recorded state, read every
+    MPC wire and learn the whole key. After the ceremony erases its state, a later compromise faces only t − 1.
+  - **The leaf.** A forgery also follows from two messages signed at one leaf. Every honest operator's VC signs only its
+    own charon's decided data, once per leaf, so two quorums can sign two messages only if:
+    - QBFT agreement breaks, which takes 2Q − n corrupt operators; and
+    - the two signing quorums share only corrupt operators, which takes 2t − n.
+- **Corrupt operators to forge** is one more than that. BLS needs t.
+- **Offline tolerated** = min(n − t, n − Q). Beyond that, QBFT or the signing quorum stalls, and duties are missed.
+- **DKG integrity** needs an honest holder of every signing term: n − t + 1 > m.
+  - Without it, m operators who hold one term between them can feed the MPC a wrong value. That kills chosen leaves:
+    duties fail there, and an abort can hide a signature that secretly succeeded.
+  - It doesn't lower the forgery bound: that coalition already sits in every signing quorum.
+  - charon and tlxmss refuse these shapes. Allowing them needs a cryptographer to sign off that the gap is acceptable.
+- **Terms per node** drive key-generation cost:
+  - signing terms per node are C(n−1, t−1);
+  - MPC terms per node are C(n−1, m).
+
+  Cost per leaf grows with these: 3-of-4 sends 1.42 MB per leaf per operator ([costs](costs.md)).
+
+**What this means:**
+- **No shape beats 3-of-4's forgery bound by much.** A PQ threshold key is forged by about f + 1 operators, not t. Two
+  limits are the reason: the MPC's honest majority, and the one-time key, where two messages at one leaf open a
+  forgery.
+- **For more liveness at the same safety, 4-of-6.** It survives two operators offline.
+- **For two Byzantine operators:**
+  - **3-of-5**, which survives one offline;
+  - **4-of-7**, which survives two offline but costs about 7× the key-generation terms of 3-of-4.
+  - Both rely on the agreement bound 2Q − n − 1 = 2 at n = 5 and 7, so a QBFT split needs three corrupt operators.
+- **An outsider can't add to the count.** Grinding a forgery needs two signatures at one leaf, and those need more
+  corrupt operators than the "tolerated" column allows. Once they exist, anyone can grind: at the 160-bit parameters,
+  about 2⁷² hashes for a typical pair and about 2⁶⁰ for the easiest of 300 sampled pairs. A third signature at the leaf
+  brings it to about 2⁴⁹.
 
 The key ceremony aborts if any party deviates, runs with no dealer and no coordinator, and erases its MPC keys at the
-end. A trusted dealer (`charon create cluster --pq --dealer`, `tlxmss deal`) sees every secret and is only for
-disposable keys; the lock records each key's origin, and the DKG stays the default.
+end. A trusted dealer (`tlxmss deal`, charon's explicit dealer mode) sees every secret, so it's only for disposable
+keys; the lock records each key's origin.
 
 ## Transport and identity
 
