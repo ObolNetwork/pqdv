@@ -107,20 +107,24 @@ deterministically (tlxmss `src/layout.rs`, charon `eth2util/dvlayout`):
 
 ## Cluster shapes and security
 
-This is the one place for cluster shapes; other docs link here. **3-of-4 is supported and tested end to end. 4-of-6 is
-the next shape. 3-of-5 and 4-of-7 tolerate two Byzantine operators.**
+This is the one place for cluster shapes; other docs link here. **The supported shapes are 2-of-3 (tests), 3-of-4,
+4-of-6 and 5-of-7 (with a caveat). No shape tolerates three Byzantine operators.**
 
-| Shape | Byzantine tolerated (no forgery) | Corrupt operators to forge (BLS) | Offline tolerated | DKG integrity (n−t+1 > m) | Terms per node (signing / MPC) | Status |
-|---|---|---|---|---|---|---|
-| 2-of-3 | 0 | 1 (2) | 1 | yes | 2 / 2 | tests only |
-| **3-of-4** | **1** | **2** (3) | 1 | yes | 3 / 3 | **supported, tested end to end** |
-| 3-of-5 | **2** | 3 (3) | 1 | yes | 6 / 6 | DKG measured; not run through charon |
-| 4-of-5 | 2 | 3 (4) | 1 | **no** (gap) | 4 / 6 | refused |
-| **4-of-6** | 1 | 2 (4) | **2** | yes | 10 / 10 | **next**: the DKG accepts it; not run through charon |
-| 5-of-6 | 2 | 3 (5) | 1 | **no** (gap) | 5 / 10 | refused |
-| 4-of-7 | **2** | 3 (4) | **2** | yes | 20 / 20 | the DKG accepts it; measured in earlier two-layer runs, not this port |
-| 5-of-7 | 2 | 3 (5) | 2 | **no** (gap) | 15 / 20 | refused |
-| 7-of-10 | 3 | 4 (7) | 3 | **no** (gap) | 84 / 126 | refused |
+| Shape | Byzantine tolerated (no forgery) | Corrupt operators to forge (BLS) | Offline tolerated | DKG integrity (n−t+1 > m) | Terms per node (signing / MPC) | Target | Today |
+|---|---|---|---|---|---|---|---|
+| 2-of-3 | 0 | 1 (2) | 1 | yes | 2 / 2 | tests only | supported |
+| **3-of-4** | **1** | **2** (3) | 1 | yes | 3 / 3 | **supported** | supported, tested end to end |
+| **4-of-6** | **1** | **2** (4) | **2** | yes | 10 / 10 | **supported** | allowed by the library and charon's DKG; never run end to end |
+| **5-of-7** | **2** | **3** (5) | **2** | **no** (gap) | 15 / 20 | **supported, with the caveat below** | refused by the library; being enabled |
+| 3-of-5 | 2 | 3 (3) | 1 | yes | 6 / 6 | not targeted | allowed by the library; key generation measured |
+| 4-of-7 | 2 | 3 (4) | 2 | yes | 20 / 20 | not targeted | allowed by the library; measured in earlier two-layer runs |
+| 4-of-5 | 2 | 3 (4) | 1 | no (gap) | 4 / 6 | not targeted | refused |
+| 5-of-6 | 2 | 3 (5) | 1 | no (gap) | 5 / 10 | not targeted | refused |
+| 7-of-10 | 3 | 4 (7) | 3 | no (gap) | 84 / 126 | not targeted: the same gap, and 84 terms per node | refused |
+
+**The 5-of-7 caveat.** Exactly 3 operators colluding during key generation can plant leaves that later fail to sign.
+That's already beyond the shape's two-Byzantine tolerance, and it doesn't lower the forgery bound: see "DKG integrity"
+below.
 
 **How the columns are computed.** Each row has n operators and threshold t, with these quantities:
 - m = ⌊(n−1)/2⌋, the hash-only MPC's honest-majority bound;
@@ -150,14 +154,13 @@ The columns:
   Cost per leaf grows with these: 3-of-4 sends 1.42 MB per leaf per operator ([costs](costs.md)).
 
 **What this means:**
-- **No shape beats 3-of-4's forgery bound by much.** A PQ threshold key is forged by about f + 1 operators, not t. Two
-  limits are the reason: the MPC's honest majority, and the one-time key, where two messages at one leaf open a
-  forgery.
-- **For more liveness at the same safety, 4-of-6.** It survives two operators offline.
-- **For two Byzantine operators:**
-  - **3-of-5**, which survives one offline;
-  - **4-of-7**, which survives two offline but costs about 7× the key-generation terms of 3-of-4.
-  - Both rely on the agreement bound 2Q − n − 1 = 2 at n = 5 and 7, so a QBFT split needs three corrupt operators.
+- **No shape gets far past f + 1.** A PQ threshold key is forged by about f + 1 operators, not t. Two limits are the
+  reason: the MPC's honest majority, and the one-time key, where two messages at one leaf open a forgery.
+- **4-of-6** keeps 3-of-4's safety and survives two operators offline.
+- **5-of-7** tolerates two Byzantine operators and two offline, with the caveat above.
+- **3-of-5 and 4-of-7** also tolerate two Byzantine operators, without the gap. They aren't targeted: 3-of-5 survives
+  only one operator offline, and 4-of-7 costs more key-generation terms than 5-of-7. Their two-Byzantine figure relies
+  on the agreement bound 2Q − n − 1 = 2, so a QBFT split needs three corrupt operators.
 - **An outsider can't add to the count.** Grinding a forgery needs two signatures at one leaf, and those need more
   corrupt operators than the "tolerated" column allows. Once they exist, anyone can grind: at the 160-bit parameters,
   about 2⁷² hashes for a typical pair and about 2⁶⁰ for the easiest of 300 sampled pairs. A third signature at the leaf
