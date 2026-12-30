@@ -107,79 +107,76 @@ deterministically (tlxmss `src/layout.rs`, charon `eth2util/dvlayout`):
 
 ## Cluster shapes and security
 
-This is the one place for cluster shapes; other docs link here. **The supported shapes are 2-of-3 (tests), 3-of-4,
-4-of-6 and 5-of-7 (with a caveat). No shape tolerates three Byzantine operators.**
+This is the one place for cluster shapes; other docs link here. **The targeted shapes are 2-of-3 (tests), 3-of-4,
+4-of-6 and 5-of-7. No three-Byzantine shape is supported in this release.**
 
-| Shape | Byzantine tolerated (no forgery) | Agreement protects up to | Signing overlap protects up to | Corrupt operators to forge (BLS) | Offline tolerated | DKG integrity (n−t+1 > m) | Terms per node (signing / MPC) | Target | Today |
-|---|---|---|---|---|---|---|---|---|---|
-| 2-of-3 | 0 | 0 | 0 | 1 (2) | 1 | yes | 2 / 2 | tests only | supported |
-| **3-of-4** | **1** | 1 | 1 | **2** (3) | 1 | yes | 3 / 3 | **supported** | supported, tested end to end |
-| **4-of-6** | **1** | 1 | 1 | **2** (4) | **2** | yes | 10 / 10 | **supported** | DKG and dealer keys sign with every quorum (library tests); 1.56 MB per leaf per operator |
-| **5-of-7** | **2** | 2 | 2 | **3** (5) | **2** | **no** (gap) | 15 / 20 | **supported, with the caveat below** | accepted by the library; DKG and dealer keys sign with every quorum (library tests) |
-| 4-of-7 | 2 | 2 | 0 | 3 (4) | 2 | yes | 20 / 20 | not targeted: only agreement protects at two | DKG and dealer keys sign with every quorum (library tests); 1.55 MB per leaf per operator |
-| 3-of-5 | 2 | 2 | 0 | 3 (3) | 1 | yes | 6 / 6 | not targeted | allowed by the library; key generation measured |
-| 4-of-5 | 2 | 2 | 2 | 3 (4) | 1 | no (gap) | 4 / 6 | not targeted | refused |
-| 5-of-6 | 2 | 1 | 3 | 3 (5) | 1 | no (gap) | 5 / 10 | not targeted | refused |
-| 7-of-10 | 3 | 3 | 3 | 4 (7) | 3 | no (gap) | 84 / 126 | not targeted: the same gap, and 84 terms per node | refused |
+| Shape | Q | f | A | S | E | Offline capacity | DKG holder check (H > m) | Terms per node (signing / MPC) | Targeted | Library accepts | Integrated test |
+|---|---:|---:|---:|---:|---:|---:|---|---:|---|---|---|
+| 2-of-3 | 2 | 0 | 0 | 0 | 0 | 1 | 2 > 1 pass | 2 / 2 | tests only | tlxmss main | no |
+| **3-of-4** | 3 | 1 | 1 | 1 | 1 | 1 | 2 > 1 pass | 3 / 3 | **yes** | tlxmss main | **passed** (charon readiness test) |
+| **4-of-6** | 4 | 1 | 1 | 1 | 1 | 2 | 3 > 2 pass | 10 / 10 | **yes** | tlxmss main; every-quorum DKG and dealer tests on `shapes-4of6-5of7` | not yet |
+| **5-of-7** | 5 | 2 | 2 | 2 | 2 | 2 | 3 = 3 fail | 15 / 20 | **yes, conditional** | tlxmss `shapes-4of6-5of7` (7959f7b), as a named exception; every-quorum DKG and dealer tests | not yet |
+| 3-of-5 | 4 | 1 | 2 | 0 | 1 | 1 | 3 > 2 pass | 6 / 6 | no | tlxmss main | no |
+| 4-of-7 | 5 | 2 | 2 | 0 | 1 | 2 | 4 > 3 pass | 20 / 20 | no | tlxmss main; every-quorum tests on `shapes-4of6-5of7` | no |
+| 4-of-5 | 4 | 1 | 2 | 2 | 2 | 1 | 2 = 2 fail | 4 / 6 | no | refused | no |
+| 5-of-6 | 4 | 1 | 1 | 3 | 2 | 1 | 2 = 2 fail | 5 / 10 | no | refused | no |
+| 5-of-8 | 6 | 2 | 3 | 1 | 2 | 2 | 4 > 3 pass | 35 / 35 | no | tlxmss main | no |
+| 6-of-10 | 7 | 3 | 3 | 1 | 2 | 3 | 5 > 4 pass | 126 / 126 | no | tlxmss main | no |
+| 7-of-10 | 7 | 3 | 3 | 3 | 3 | 3 | 4 = 4 fail | 84 / 126 | no | refused | no |
 
-**Why 5-of-7 and not 4-of-7.**
-- Both tolerate two Byzantine operators and two offline.
-- At 4-of-7, only QBFT agreement protects at two. Its signing quorums overlap in one operator, so a consensus split
-  (a bug, or a compromised charon at an honest operator) plus one corrupt operator gets two messages signed at one
-  leaf.
-- At 5-of-7 the signing quorums overlap in three operators, so two corrupt operators can't do it even through a
-  split.
-- Safety comes first, so 5-of-7 it is.
+**The columns.** n operators, threshold t:
+- **Q** = ⌈2n/3⌉ is charon's QBFT quorum, and **f** = ⌊(n−1)/3⌋ its nominal fault budget for safety and progress.
+- **A** = 2Q − n − 1 is how many faulty operators two decision quorums can absorb and still share an honest member.
+  Within that, QBFT's ordinary justified path can't decide two values for one instance.
+- **S** = 2t − n − 1 is the same count for two signing quorums. Within it, every pair of signing quorums shares an
+  honest signer, and that signer refuses a second root at a leaf.
+- **E** = t + Q − n − 1 is the largest b that meets the flow spec's early-release condition t + Q > n + b.
+- **Offline capacity** = n − max(t, Q). Beyond it, consensus or signing can't complete. It assumes no additional
+  withholding faults, and isn't a separate budget to add to the Byzantine count.
+- **H** = n − t + 1 is how many operators hold each signing term, and m = ⌊(n−1)/2⌋ is the MPC's honest-majority bound.
+  With H > m, every signing term keeps an honest holder through key generation, up to m faults.
+- **Terms per node:** signing C(n−1, t−1), MPC C(n−1, m). Key-generation cost grows with them: 3-of-4 sends 1.42 MB per
+  leaf per operator, 4-of-6 1.56 MB, 4-of-7 1.55 MB ([costs](costs.md)).
 
-**The 5-of-7 caveat.** Exactly 3 operators colluding during key generation can plant leaves that later fail to sign,
-or that sign only with their help. That's already beyond the shape's two-Byzantine tolerance, and it doesn't lower the
-forgery bound: see "DKG integrity" below.
+**What the table guarantees.** The assumptions:
+- a fixed roster and key generation;
+- static corruption of b < t operators;
+- every honest signer keeps a single durable history and signs only its own honest charon's decision;
+- every authorization for a key and leaf maps to the same decision instance.
 
-**How the columns are computed.** Each row has n operators and threshold t, with these quantities:
-- m = ⌊(n−1)/2⌋, the hash-only MPC's honest-majority bound;
-- Q = ⌈2n/3⌉, charon's QBFT quorum.
+Under them, two conflicting threshold authorizations at one leaf need both A and S to be exceeded: either protection
+alone excludes them. These are conditional guarantees about conflicting authorizations, not an exact number of
+operators sufficient to forge. Where both defences must hold independently, the binding figure is min(A, S).
 
-The columns:
-- **Agreement protects up to** 2Q − n − 1, and **signing overlap protects up to** 2t − n − 1. A forgery at one leaf
-  needs both to fail.
-- **Byzantine tolerated** = min(t − 1, m, max(2Q − n − 1, 2t − n − 1)). It's the largest number of corrupt operators
-  that can't produce a forgery.
-  - **t − 1, the threshold.** Fewer than t operators can't sign.
-  - **m, the key ceremony.** m + 1 operators corrupted during key generation, or holding its recorded state, read every
-    MPC wire and learn the whole key. After the ceremony erases its state, a later compromise faces only t − 1.
-  - **The leaf.** A forgery also follows from two messages signed at one leaf. Every honest operator's VC signs only its
-    own charon's decided data, once per leaf, so two quorums can sign two messages only if:
-    - QBFT agreement breaks, which takes 2Q − n corrupt operators; and
-    - the two signing quorums share only corrupt operators, which takes 2t − n.
-- **Corrupt operators to forge** is one more than that. BLS needs t.
-- **Offline tolerated** = min(n − t, n − Q). Beyond that, QBFT or the signing quorum stalls, and duties are missed.
-- **DKG integrity** needs an honest holder of every signing term: n − t + 1 > m.
-  - Without it, m operators who hold one term between them can feed the MPC a wrong value. That kills chosen leaves:
-    duties fail there, and an abort can hide a signature that secretly succeeded.
-  - It doesn't lower the forgery bound: that coalition already sits in every signing quorum.
-  - The library refuses these shapes, except 5-of-7, which it accepts with the caveat above.
-- **Terms per node** drive key-generation cost:
-  - signing terms per node are C(n−1, t−1);
-  - MPC terms per node are C(n−1, m).
+**Why 5-of-7, not 4-of-7, for two faulty operators.**
+- Both have Q = 5, so A = 2.
+- 5-of-7 also has S = 2: its signing quorums overlap in at least three operators. It meets the release condition at
+  two (10 > 9).
+- 4-of-7 has S = 0: its signing quorums share at least one operator, which may be faulty. If agreement is lost, nothing
+  independent excludes two signatures at one leaf. It also misses the release condition at two (9 = 9).
+- A compromised charon counts as a faulty operator. One Byzantine operator plus one compromised charon totals two,
+  which is still within seven-node agreement.
+- Silver's local quorum list holds 16. 4-of-7 needs 20 per operator, and 5-of-7 needs 15.
 
-  Cost per leaf grows with these: 3-of-4 sends 1.42 MB per leaf per operator ([costs](costs.md)).
+**The 5-of-7 condition.** 5-of-7 targets two faulty operators under a fixed membership and static corruption model.
+Both decision quorums and signing quorums overlap in at least three indices. During key generation the honest-holder
+condition holds for two faults but is not guaranteed at three. A completed ceremony outside that bound may leave some
+duties unable to sign reliably. Three-fault ceremony integrity, adaptive security and simultaneous additional outages
+are outside this claim.
 
-**What this means:**
-- **No shape gets far past f + 1.** A PQ threshold key is forged by about f + 1 operators, not t. Two limits are the
-  reason: the MPC's honest majority, and the one-time key, where two messages at one leaf open a forgery.
-- **4-of-6** keeps 3-of-4's safety and survives two operators offline.
-- **5-of-7** tolerates two Byzantine operators and two offline, with both agreement and signing overlap protecting
-  at two, and the key-generation caveat above.
-- **4-of-7 and 3-of-5** reach two Byzantine through agreement alone. Their signing quorums overlap in a single
-  operator, or none, so they aren't targeted.
-- **An outsider can't add to the count.** Grinding a forgery needs two signatures at one leaf, and those need more
-  corrupt operators than the "tolerated" column allows. Once they exist, anyone can grind: at the 160-bit parameters,
-  about 2⁷² hashes for a typical pair and about 2⁶⁰ for the easiest of 300 sampled pairs. A third signature at the leaf
-  brings it to about 2⁴⁹.
+**Agreement is per duty, a leaf is per key and epoch.** QBFT runs one instance per duty type and slot, while an
+attestation leaf belongs to a key and its target epoch. If honest operators assigned different slots to one key's
+epoch, after a reorg, a restart or a differing duty view, those would be different instances. A wouldn't cover them,
+and only S and each signer's leaf record would. Shapes with S = 0 have no protection in that case. A test with two
+duty views that assign different slots in one epoch is required before relying on A alone.
 
-The key ceremony aborts if any party deviates, runs with no dealer and no coordinator, and erases its MPC keys at the
-end. A trusted dealer (`tlxmss deal`, charon's explicit dealer mode) sees every secret, so it's only for disposable
-keys; the lock records each key's origin.
+**QBFT's comparison path.** A holds for QBFT's ordinary justified rounds. charon's optional attestation comparison
+has a branch outside that argument, so claims with comparison enabled need their own multi-round tests.
+
+The key ceremony runs with no dealer and no coordinator, and erases its MPC keys at the end. A deviation it detects
+fails the ceremony and activates no key. Under the honest-holder condition above, the result is consistent. A trusted
+dealer (`tlxmss deal`, charon's explicit dealer mode) sees every secret, so it's only for disposable keys; the lock
+records each key's origin.
 
 ## Transport and identity
 
