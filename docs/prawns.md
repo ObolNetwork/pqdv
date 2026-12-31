@@ -190,7 +190,8 @@ one bit per bit of target selection, so it's an estimate.)
   the unknown chains' public tops alone exceed the target sum.
 - **Signed slots are not.** After the DV signs a slot, the colluders can forge a *second* signature for it. That is
   equivocation, i.e. slashing evidence that frames the validator. Slashing evidence doesn't need to be timely, so they
-  can grind offline and pick the weakest of millions of signed slots.
+  can grind offline and pick the weakest of millions of signed slots. (Izar keeps attester slashings disabled for now,
+  consensus-specs #6135, so this applies once a later upgrade enables them, and to proposals.)
 - **Timing only blocks some uses.** Real-time forgeries (a competing vote or block within the slot) are out of reach.
 - **Other nodes' slashing protection is irrelevant.** The forgery is built offline by the attacker alone.
 

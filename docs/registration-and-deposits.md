@@ -1,35 +1,30 @@
 # Registration and deposits for post-quantum validators
 
-*December 2026. Written against EIP-8483, consensus-specs v1.7.3 (Izar) and #5987, and **EIP-8394 as
-ethereum/EIPs#12968 revises it** (an open draft, head `d5a394b6`, 12-18). Izar's devnet deposits are unsigned
-([below](#devnet-deposits-unsigned)). The signed revision is the deposit design we'd like for mainnet, and the rest of
-this doc describes it. Anything that depends on it is provisional until the PR merges and the contract has an address
-and bytecode, and charon's tooling for it stays off behind a flag. This is our working model, including for charon,
-and it is meant to become operator guides later.*
+*December 2026. Written against EIP-8483, consensus-specs master (12-31: Izar includes EIP-8394 deposits, #6117) and
+#5987, and **EIP-8394 as ethereum/EIPs#12968 revises it** (an open draft). Izar's deposits now go through the EIP-8394
+contract ([below](#izar-deposits-eip-8394)); #12968's registry with preregistration is the design we'd like, and most of
+this doc describes it. Anything that depends on it is provisional until the contract has an address and bytecode.
+charon's deposit signing was removed while Izar's deposits were unsigned, and returns once the contract settles. This
+is our working model, including for charon, and it is meant to become operator guides later.*
 
-## Devnet deposits: unsigned
+## Izar deposits: EIP-8394
 
-In consensus-specs v1.7.3 a deposit carries no signature: its 48 B `pubkey` is `0x00×8 ‖ XMSS key`, its `signature`
-field holds the VRF root and zero bytes, and the CL checks nothing. The last 20 bytes of the withdrawal credentials
-become the validator's execution address, and a deposit to a key already in the registry tops it up. There is no
-preregistration either. So nothing binds a key to its withdrawal address before its first deposit lands: anyone who
-sees a deposit can send one first with their own credentials, and the victim's deposit tops up their validator. A
-reorg that drops the first deposit reopens the race.
-
-Until a binding exists again, our tooling guards against it:
-- send deposits through a private transaction RPC or builder, never the public mempool;
-- fund a new key with a small first deposit, and send the rest only once it is finalised and the beacon node shows the
-  key with your execution address;
-- `charon alpha test registration --request izar-deposit` fails a key that the beacon node already knows, or has
-  pending, with another execution address, warns while the key's first deposit isn't finalised, and writes the
-  unsigned deposits (`--write`).
-
-Details are in charon's
-[`docs/pqdv.md`](https://github.com/ObolNetwork/charon/blob/oisin/pqdv/docs/pqdv.md#consensus-specs-v173).
+Since consensus-specs #6117 (merged 12-30), Izar takes new-validator deposits from the EIP-8394 deposit contract, in
+their own queue after the deposits pending from before the fork. Requests from the old deposit contracts are no
+longer processed.
+- The contract verifies a leanXMSS proof of possession, at any leaf the signer picks, over (chain, key, VRF data,
+  withdrawal credentials), and discards it. The beacon chain request carries no signature.
+- The EIP's text has signature-less top-ups; #6117 assumes a proof of possession for every deposit, including
+  top-ups. That, the request fields and the contract design are still open (EIPs#12968, sys-asm#67,
+  consensus-specs#6140).
+- Without #12968's registry, the first deposit for a key still sets its validator: a key holder who deposits first
+  under other credentials turns a pool's later deposit into a top-up. Until the registry lands, fund a new key from
+  the party that controls its credentials, through a private transaction RPC or builder, and send the rest only once
+  the first deposit is finalised with the expected execution address.
 
 ## The pieces
 
-Registrations are live on devnets. The deposit, preregistration and top-up rows are the signed revision.
+Registrations are live on devnets. The deposit, preregistration and top-up rows are #12968's revision.
 
 | Step | What it does | Signed by | Sent by |
 |---|---|---|---|
@@ -102,9 +97,8 @@ A different withdrawal address, sweep threshold, chain or contract means a diffe
 is a new key, or the re-bind flag on the backlog. Re-signing the identical binding, for example to rebuild a lost
 file, gives the same bytes and is allowed.
 
-Nothing signs leaves 1 and 2 unless dormant one-offs are enabled explicitly (`--enable-dormant-one-offs`, or
-`--pq-enable-dormant-one-offs` at creation). The leaves stay reserved, and key generation still precomputes their
-round 1.
+charon signs nothing at leaves 1 and 2 for now; its deposit signing returns once the EIP-8394 contract settles. The
+leaves stay reserved.
 
 The leaf record of the one-off region is a separate guard partition. It travels with the key share used for one-off
 signing, which may be a cold copy. Signing one-offs always uses that same record.
@@ -122,8 +116,8 @@ flowchart TD
 ```
 
 - **Bound at creation.** If the withdrawal credentials (by default the cluster lock's), the sweep threshold and the
-  contract address are known, cluster creation can also sign the deposit binding. Today that is the dealer, with
-  `--pq-deposit-contract` and `--pq-enable-dormant-one-offs`; by default keys are unbound.
+  contract address are known, cluster creation can also sign the deposit binding. charon doesn't do this today:
+  keys are unbound until deposit signing returns.
 - **Unbound (the "no deposit" mode).** If they aren't known yet, the key, its public data and its migration proof are
   made, but no binding. The binding is signed later, once the destination is chosen. It can then be sent as a
   preregistration, which reserves the key with no ETH, and anyone can fund it later with the finalize call. That
@@ -138,11 +132,11 @@ flowchart TD
 ## Signing a one-off: three ways
 
 All three use the same request and partial formats, and every share checks the message against the policy and its own
-one-off record before it signs. The commands below are built on charon's PQ branch
-([`oisin/pqdv`](https://github.com/ObolNetwork/charon/tree/oisin/pqdv)) for EIP-8394 deposits as revised by #12968; the
-deposit binding commands need `--enable-dormant-one-offs`. Keys from the dealer
-(`charon create cluster --pq --dealer`) and from the PQ DKG come with their one-off records and precomputed round-1
-randomness, so a fresh key needs no override. The level-2 p2p ceremony and the Obol API endpoints are still stubs.
+one-off record before it signs. The commands below are on charon's PQ branch
+([`oisin/pqdv`](https://github.com/ObolNetwork/charon/tree/oisin/pqdv)); today they sign the EIP-8483 proof of
+possession, and deposit signing returns once the EIP-8394 contract settles. Keys from the dealer
+(`charon create cluster --dealer`) and from the key ceremony (`charon dkg`) come with their leaf-0 one-off record and
+precomputed round-1 randomness, so a fresh key needs no override. The level-2 p2p ceremony and the Obol API endpoints are still stubs.
 
 ```mermaid
 flowchart LR
@@ -156,17 +150,17 @@ flowchart LR
 ```
 
 1. **Local, all shares on one machine.** For a single-entity setup, such as a dealer on a cold machine.
-   `charon alpha pq deposit sign --offline --enable-dormant-one-offs --validator-private-keys ks0,ks1,ks2 --deposit-contract 0x…` signs the
-   deposit binding with each share and combines on the spot. Each share updates its own one-off record.
-   `charon create registration --validator-private-keys …` does the same for the EIP-8483 proof of possession.
+   `charon create registration --validator-private-keys ks0,ks1,ks2 …` signs the EIP-8483 proof of possession with
+   each share and combines on the spot. Each share updates its own one-off record. Deposit signing returns once the
+   EIP-8394 contract settles.
 2. **Remote, synchronous.** Like `charon alpha proposer edit`: the operators run the command together, and their charon
    nodes exchange both rounds over the cluster's authenticated p2p connections. No dependency on Obol.
 3. **Remote, asynchronous.** For operators who can't be online together or who keep keys cold:
-   - **through the Obol API:** each operator posts a partial with `charon alpha pq deposit sign`, and anyone collects
-     the full signature with `charon alpha pq deposit fetch`; external systems can fetch it too;
-   - **through files:** `charon alpha pq deposit prepare` (or `charon create registration --prepare`) writes
-     `request.json`; each cold machine runs `charon alpha pq deposit sign --offline --request request.json` and writes
-     `partial-N.json`; `charon alpha pq deposit combine` checks the partials against the lock and writes the result.
+   - **through the Obol API:** each operator posts a partial with `charon create registration sign`, and anyone
+     collects the full signature with `charon create registration fetch`; external systems can fetch it too;
+   - **through files:** `charon create registration --prepare` writes `request.json`; each cold machine runs
+     `charon create registration sign --offline --request request.json` and writes `partial-N.json`;
+     `charon create registration combine` checks the partials against the lock and writes the result.
 
 **Secure by default.** Signing refuses in these cases:
 - a share's one-off record is missing, or belongs to another key or chain;
@@ -179,14 +173,14 @@ A loudly named developer flag overrides the record checks.
 **Outputs.** They follow ethstaker-deposit-cli's layout, so the same tools read them:
 - `pq_registrations/pq_registration_data-<timestamp>.json` for migration and consolidation registrations;
 - `deposits/deposit_data-<timestamp>.json` for deposit bindings, in the style of the deposit-cli's `deposit_data`
-  file (provisional). Each entry has the key, the VRF material, the credentials, the sweep threshold, the amount, the
+  file (provisional; not written until deposit signing returns). Each entry has the key, the VRF material, the credentials, the sweep threshold, the amount, the
   signature and the signed digest (`deposit_message_root`). It also carries the calldata of all three calls: deposit,
   preregister and finalize.
 
 ## Submitting, then depositing
 
-This is the flow under the signed revision. For Izar's unsigned devnet deposits, use the guards in
-[Devnet deposits: unsigned](#devnet-deposits-unsigned) instead.
+This is the flow under #12968's revision. Until it lands, Izar's EIP-8394 contract has no registry: see
+[Izar deposits: EIP-8394](#izar-deposits-eip-8394).
 
 ```mermaid
 sequenceDiagram
@@ -209,7 +203,7 @@ sequenceDiagram
   F->>EL: later top-ups (unsigned) only then
 ```
 
-1. **Check the key is unused.** Read its registry word (`charon alpha test registration --request deposit` does).
+1. **Check the key is unused.** Read its registry word.
    - If the word holds this binding's digest, someone already preregistered it for you: fund it with the finalize
      call.
    - If it holds another digest, never fund the key.
@@ -221,15 +215,14 @@ sequenceDiagram
 4. **Top up only an existing validator.** A top-up names only the key. Send one only once the validator is on the
    beacon chain, finalised, with the credentials you expect.
 
-Our tooling checks step 1: `charon alpha test registration` checks the message and all
-three calls, reads the registry word, and simulates a preregistration of an unused key. It never sends anything.
-Step 4 is only advice for now: a top-up check against the validator's credentials is still to build.
+charon's checks for these calls were removed with its deposit signing, and return with it. Step 4 is advice: a
+top-up check against the validator's credentials is still to build.
 
 ## Why these rules: the attacks
 
 What EIP-8394 as revised eliminates:
 
-| Attack, under unsigned deposits | With the revision |
+| Attack, without a registry | With the revision |
 |---|---|
 | **Front-run an unbound key:** anyone deposits 1 ETH with their own credentials first, and your stake tops up their validator | a deposit needs the key's signature over the credentials, and your deposit to a used key reverts |
 | **Operator front-run:** the key holder deposits first with their own credentials, and the pool's deposit becomes a top-up | the pool's deposit reverts and the pool keeps its ETH. The operator gains nothing |

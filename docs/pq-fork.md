@@ -1,7 +1,8 @@
 # The post-quantum fork, read for distributed validators
 
 *December 2026. Written against consensus-specs [v1.7.3](https://github.com/ethereum/consensus-specs/tree/v1.7.3/specs/izar)
-(`specs/izar`, orbit included, the base of orb-devnet-1), EIP-8483, and leanXMSS as in
+(`specs/izar`, orbit included, the base of orb-devnet-1), updated for master on 12-31 (v1.7.4 and later: #6117
+EIP-8394 deposits, #6137 a core of 5,120, #6136 a PTC of 64, #6135, #6138), EIP-8483, and leanXMSS as in
 [lean-xmss](https://github.com/ethereum/lean-xmss) and leanVM 0.25–0.26. All of these are drafts.*
 
 ## The fork
@@ -9,17 +10,18 @@
 **Izar** is the agreed post-quantum base fork. It replaces BLS with leanXMSS for every validator message. Since
 consensus-specs v1.7.3 it includes **orbit** (EIP-8558), which supersedes the `pq-orbit` branch.
 
-| | Izar at v1.7.3 |
+| | Izar (consensus-specs master, 12-31) |
 |---|---|
 | Signature | leanXMSS, 2,264 B |
 | Attestations | each attestation carries every participant's signature (`XMSSSignatures`); no aggregation |
-| Attesters | a capped set of 8,192 per epoch: a **core** of 7,168 ranked by balance, and an **orbit** of 1,024 drawn from the rest |
+| Attesters | a capped set of 6,144 per epoch: a **core** of 5,120 ranked by balance, and an **orbit** of 1,024 drawn from the rest |
 | Lookahead | the attesting set of epoch E + 1 is fixed at the start of E |
 | Aggregation, sync committees | none |
 | RANDAO | a VRF secret plus its Merkle branch, from a registered VRF tree of depth 32 |
 | Maximum effective balance | 8,192 ETH |
-| PTC | 32 members |
-| Deposits | unsigned; no preregistration |
+| PTC | 64 members |
+| Attester slashings | disabled, as in Gloas (#6135); a later upgrade enables them |
+| Deposits | through the EIP-8394 contract, which verifies a leanXMSS proof of possession on-chain; the request carries no signature (#6117). The contract isn't final |
 | Exits | no voluntary exits: a full-exit EL withdrawal request from the validator's execution address, with no validator signature |
 
 There is no leanVM signature aggregation. The `pq` branch, which keeps Gasper and proves signatures with
@@ -70,14 +72,14 @@ but costs no safety.
   `IZAR_FORK_EPOCH − 2`, or earlier if finality lags. A registration can be overwritten, but one last written after the
   finalised slot is dropped at the fork, even if an earlier version of it was finalised.
 - **Unregistered validators are exited at the fork.** They get a key derived from their BLS key that nobody can sign
-  with, exit at the fork epoch and become withdrawable 2¹⁴ epochs later.
+  with, exit at the fork epoch and become withdrawable 2,048 epochs later (#6138).
 - **Consolidation at the fork.** A registered consolidation folds its source into its target at the fork, if the source
   has activated. Validators that share a withdrawal address can therefore run one key ceremony between them.
 
 For a DV this has a deadline: a key ceremony takes hours, and the cluster's keys must be registered, through the stake
-owner's withdrawal address, before the fork. New validators after the fork deposit. Izar's deposits are unsigned,
-which leaves a new key open to front-running until its first deposit lands; for mainnet we'd like the signed EIP-8394
-revision of ethereum/EIPs#12968. Both flows are in
+owner's withdrawal address, before the fork. New validators after the fork deposit through the EIP-8394
+contract, with a proof of possession the contract checks. Its design isn't final: ethereum/EIPs#12968 revises it to a
+registry with preregistration, which we'd like. Both flows are in
 [`registration-and-deposits.md`](registration-and-deposits.md).
 
 ## What's settled, and what's still open
@@ -90,8 +92,7 @@ Settled, and what we asked for:
 - a leaf-record interchange that fits threshold signers: EIP-8559 (a draft) carries used-leaf ranges, and we use it.
 
 Still open:
-- **Signed deposits.** Whether the signed EIP-8394 revision, or something like it, binds a key to its withdrawal
-  address before mainnet.
+- **Deposits.** The final EIP-8394 contract: #12968's registry, the top-up rule, caps and a minimum deposit.
 - **A path to a new key.** A single-layer key's leaves are built before it registers. When they run low, or its
   operators change, the only route today is a new validator plus a consolidation. A cheap rotation would help every
   staker.

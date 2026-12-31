@@ -266,8 +266,8 @@ per message or a ledger.
 
 For a threshold key, one-offs are signed in a short cluster ceremony, or offline (§4.8).
 
-**Two of the three are conditional.** consensus-specs v1.7.3 has no consensus-layer consumer for the deposit binding
-(Izar deposits carry no signature, and the EIP-8394 revision is a draft) or for a signed exit (Izar removes voluntary
+**Two of the three are conditional.** Izar's EIP-8394 deposits need a proof of possession (consensus-specs
+#6117), but the contract isn't final and its message may change (EIPs#12968), and there's no consumer for a signed exit (Izar removes voluntary
 exits from blocks; exits go through execution-layer withdrawal requests). The types stay defined so signers and tools
 agree on them if a fork adds a consumer.
 
@@ -288,7 +288,7 @@ final signature against the lock.
   an SSZ proof against the lock's cache root, and its authentication path), so no cold machine needs the cache. Each
   signer recomputes the signing root from the binding (§4.5).
 - **Transports:** all shares on one cold machine, a synchronous p2p ceremony, or an asynchronous exchange through the
-  Obol API or carried files. charon's commands (`charon alpha pq deposit …`, `charon create registration`) and their
+  Obol API or carried files. charon's commands (`charon create registration` and its `sign`, `combine` and `fetch` subcommands) and their
   ethstaker-deposit-cli-style output files are in
   [`registration-and-deposits.md`](registration-and-deposits.md#signing-a-one-off-three-ways). Each tool also writes
   an EIP-8559 file per share covering the leaves signed (§5.5).
