@@ -77,9 +77,9 @@ deterministically (tlxmss `src/layout.rs`, charon `eth2util/dvlayout`):
 | 2³⁰ + class × 2¹⁶ | proposer, proposer preferences, PTC, aggregates | proposer, proposer preferences, PTC; no aggregates |
 
 - **One-offs have fixed leaves.** The proof of possession and the exit are canonical messages, so re-signing is
-  idempotent. The deposit binding is signed once. Spare leaves take only an explicit re-bind. Izar has no consumer for
-  leaves 1 and 2 (its deposits are unsigned, and validators exit with an EL withdrawal request), so they stay reserved
-  and sign nothing unless explicitly enabled. Details are in
+  idempotent. The deposit binding is signed once. Spare leaves take only an explicit re-bind. Leaves 1 and 2 stay
+  reserved and sign nothing for now: Izar's EIP-8394 deposits need a proof of possession, but the contract isn't final,
+  and validators exit with an EL withdrawal request. Details are in
   [`registration-and-deposits.md`](registration-and-deposits.md#fixed-one-off-leaves).
 - **Every orbit-v0 key gets the epoch-indexed attestation window,** and signs an epoch's leaf only when selected. A
   counter sized for expected orbit draws has about even odds of running out over a key's life, and breaks under

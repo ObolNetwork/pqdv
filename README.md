@@ -11,8 +11,8 @@ are research code with no audit.
   through charon in charon's readiness test, through a mid-duty restart and an offline node.
 - A signature costs about 18 ms of CPU at a validator client and 9 ms in charon (medians).
 - In process, the combined signature lands about 110 ms after the validator client asks for attestation data.
-- Izar caps attesters at 8,192 an epoch, about 256 attestations a slot network-wide, so per-node signing load stays
-  small.
+- Izar caps attesters at 6,144 an epoch (a core of 5,120 and an orbit of 1,024), about 192 attestations a slot
+  network-wide, so per-node signing load stays small.
 - The real cost is key generation, once per key: [`docs/costs.md`](docs/costs.md).
 
 Numbers and sources:
@@ -22,8 +22,8 @@ Numbers and sources:
 
 **The key.** At the post-quantum fork, **Izar**, every validator signs with one single-layer **leanXMSS** key: a Merkle
 tree of height 32 over one-time keys, 160-bit, with 40 B public keys and 2,264 B signatures. Izar in consensus-specs
-v1.7.3 includes **orbit** (EIP-8558): a capped attester set of 7,168 core and 1,024 orbit validators per epoch, and no
-signature aggregation. Any leaf verifies and the signer chooses which, so a DV builds a **pruned key** over only the
+(v1.7.4 and master) includes **orbit** (EIP-8558): a capped attester set of 5,120 core and 1,024 orbit validators per
+epoch, and no signature aggregation. Any leaf verifies and the signer chooses which, so a DV builds a **pruned key** over only the
 leaves it will use. RANDAO comes from a VRF tree, which the operators build in the clear from a seed they draw together.
 → [`docs/pq-fork.md`](docs/pq-fork.md)
 
@@ -52,10 +52,11 @@ generation is where a DV's costs are. Measured at 3-of-4, per validator, per ope
 **Registration and deposits.** Existing BLS validators register their PQ key through **EIP-8483**, sent from the
 withdrawal address, with a proof of possession at leaf 0. Validators that share a withdrawal address can register
 **consolidation entries** with no signature, so one key ceremony covers them. Unregistered validators are exited at the
-fork. Izar's deposits are **unsigned** on devnets, so nothing binds a key to its withdrawal address before its first
-deposit lands, and our tooling guards against front-running. For mainnet we'd like **EIP-8394 as revised by
-ethereum/EIPs#12968**, where the key signs a binding to its withdrawal credentials and an EL registry reverts any
-deposit with other credentials. Validators exit with an EL withdrawal request, so a cluster signs no exit.
+fork. New validators deposit through the **EIP-8394** contract, which Izar adopted on consensus-specs master
+(#6117): it verifies a leanXMSS proof of possession over the key, its VRF data and its withdrawal credentials, and the
+beacon chain request carries no signature. The contract isn't final; **ethereum/EIPs#12968** revises it to a registry
+with preregistration, the design we'd like, where any deposit with other credentials reverts. Validators exit with an
+EL withdrawal request, so a cluster signs no exit.
 → [`docs/registration-and-deposits.md`](docs/registration-and-deposits.md)
 
 **Validator clients and signers.** What a VC or remote signer implements to hold a share: typed calls for reserve
@@ -69,7 +70,7 @@ upstream drafts are [remote-signing-api#40](https://github.com/ethereum/remote-s
 | | |
 |---|---|
 | **tlxmss** | dealerless key generation at 2-of-3, 3-of-5 and 3-of-4; a trusted dealer for disposable keys (`tlxmss deal`); one-off records and round 1 precomputed at key generation; PRAWNS signing; `gasper-v0` and `orbit-v0` layouts; a threshold keystore and an SSZ public cache; a signer that takes commitments by proof; EIP-8559 export and import; a C interface |
-| **charon** | `charon alpha pq dkg` over charon's p2p, and a dealer mode (`charon create cluster --pq --dealer`); signing with round 1 on COMMIT; combining from public data; restart fences; cold one-off signing (`charon create registration`, `charon alpha pq deposit`) and a read-only `charon alpha test registration`; hybrid post-quantum TLS required on all p2p links |
+| **charon** | `charon dkg` over charon's p2p, and a dealer mode (`charon create cluster --dealer`); signing with round 1 on COMMIT; combining from public data; restart fences; cold one-off signing (`charon create registration`, `charon alpha pq deposit`) and a read-only `charon alpha test registration`; hybrid post-quantum TLS required on all p2p links |
 | **Readiness** | an in-process 3-of-4 cluster signs every attestation over two full epochs, through a mid-duty restart and with a node offline, with combined signatures landing about 110 ms after the VC's request. A real PQ validator client, `silver-vc --distributed` on our [public Silver fork](https://github.com/ObolNetwork/pq-silver/tree/distributed-mode-devnet1), attests through charon in the same test ([`docs/dv-architecture.md`](docs/dv-architecture.md#readiness)) |
 | **Not yet** | `charon run` wiring (the scheduler, deadlines and broadcast; the duty path is built), a public devnet, duties other than attestations |
 
@@ -101,8 +102,9 @@ finality lags.
   plus a consolidation. EIP-8581 (Draft, December 2026) proposes rotating a validator's XMSS key from its execution
   address without exiting. That would also let a solo validator move into a DV with a fresh dealerless key.
 - **Timing.** When Izar forks, and so how long clusters have to run their ceremonies after EIP-8483 goes live.
-- **Signed deposits.** Whether the EIP-8394 revision of #12968, or something like it, replaces unsigned deposits. Its
-  contract address is part of every deposit binding, and it, the caps and a possible minimum deposit are still open.
+- **Deposits.** EIP-8394 is in Izar but not final: #12968's registry design, whether top-ups need a proof of
+  possession (consensus-specs #6117 assumes every deposit does; the EIP has signature-less top-ups), the contract
+  address, caps and a minimum deposit are open. charon's deposit signing returns once the contract settles.
 - **Signer hardening.** Whether a signer should check the cluster's signed COMMITs before round 2, and whether duty
   leaves could get their randomness at key generation, as one-off leaves do.
 - **Ceremonies at scale.** Resume after a failure, progress across hours-long runs, and shapes beyond 3-of-4.
@@ -115,7 +117,7 @@ finality lags.
 | [`docs/dv-architecture.md`](docs/dv-architecture.md) | how a DV runs: roles, the two signing rounds, commitments by proof, leaf layouts, leaf records and restart fences, cluster security, readiness |
 | [`docs/prawns.md`](docs/prawns.md) | PRAWNS and Kondi–Kumar: the construction, the threshold condition, the randomness, why key generation needs MPC |
 | [`docs/costs.md`](docs/costs.md) | key generation traffic and time, storage and memory per key, and the measurements behind them, with data in [`data/dkg-bench`](data/dkg-bench) |
-| [`docs/registration-and-deposits.md`](docs/registration-and-deposits.md) | EIP-8483 registration and consolidation, Izar's unsigned devnet deposits and their guards, the signed EIP-8394 revision we'd like, one-off signing, the attacks closed and what remains |
+| [`docs/registration-and-deposits.md`](docs/registration-and-deposits.md) | EIP-8483 registration and consolidation, Izar's EIP-8394 deposits, the registry revision we'd like, one-off signing, the attacks closed and what remains |
 | [`docs/signer-api.md`](docs/signer-api.md) | for VC and remote-signer teams: who calls whom, typed signer calls, commitments by proof, leaf records, keystores, remote-signer config per client |
 | [`docs/alternatives.md`](docs/alternatives.md) | helpers that may cost only liveness: TEE, FHE, other MPC libraries |
 | [`tools/`](tools/) | `figs.py` for the figures; `kk_leak.py`, `kk_multitarget.py` and `two_sig_forgery.py` for the security estimates; `cost_model.py`, the two-layer-era model |

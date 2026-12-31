@@ -283,7 +283,7 @@ signatures, a little cheaper than today's).
   so does PRAWNS once round 1 rides on the QBFT COMMIT, plus tens of ms of compute.
 - **The tail is QBFT's, not the signature's.** If QBFT's first round times out, the duty decides about a second later,
   for BLS and PQ alike.
-- **Load is bounded.** Izar caps the attesting set at 8,192 validators an epoch, about 256 attestations a slot across
+- **Load is bounded.** Izar caps the attesting set at 6,144 validators an epoch, about 192 attestations a slot across
   the whole network, and a validator signs at most once an epoch. A node with 1,000 validators signs about 31 a slot:
   about 0.8 s of VC CPU and 0.3 s of charon CPU per 12 s slot, spread over cores (derived).
 - **Not yet measured:**
