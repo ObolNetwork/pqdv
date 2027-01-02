@@ -22,7 +22,11 @@ The context is `leanXMSS:160-v1`. The interfaces are v0 and change freely until 
   (`POST /api/v1/eth2/sign/{identifier}`), as with Web3Signer today.
 - **A solo PQ key needs one typed sign call.** The signer picks the leaf, records it and returns a signature.
 - **A threshold PQ share needs four operations:** discover, reserve (round 1, batched once an epoch), sign (round 2,
-  every local quorum block at once) and admin.
+  every local quorum block at once) and admin. Attestations and PTC votes (`PAYLOAD_ATTESTATION`) are defined;
+  proposals come next.
+- **A keyless VC is a small extension for a VC that already runs distributed duties:** it holds no share and forwards
+  reserve and sign to a remote signer. [DVTEE](https://github.com/ObolNetwork/dvtee) implements both, and our Silver
+  fork's keyless mode uses it. Supporting distributed duties from scratch is more work than those two calls.
 - **Always typed objects, never raw roots.** The signer recomputes the signing root itself. No call takes a leaf it
   hasn't checked, a randomizer, a codeword or a caller-chosen context.
 - **The VC never needs the public cache.** charon returns each leaf's commitment with an SSZ proof against the cache
@@ -136,7 +140,7 @@ sequenceDiagram
     C-->>VC: duties, each with its leaf (dv_leaf)
     VC->>S: reserve [validator, duty, slot, leaf] x N
     Note over S: check leaf, bind leaf to duty (fsync)
-    S-->>VC: round-1 shares per QBFT round 0..K and quorum
+    S-->>VC: round-1 shares per QBFT round 1..K and quorum
     VC->>C: POST distributed_validator_selections
     C-->>VC: per entry: commitment + SSZ proof
 
@@ -169,12 +173,15 @@ of the proposal.
   QBFT round and group key, `SHA-256("threshold-leanxmss/v1" ‖ group key (40 B) ‖ u8(duty type) ‖ u64le(slot) ‖
   u32le(QBFT round))`, and uses every quorum that contains its index.
 - **Checks:** the leaf is in the key's ranges and free in its class record. An attestation leaf must equal the layout
-  formula, `2^24 + (target_epoch − anchor_epoch)`. The duty is at most one epoch ahead of the signer's clock and above
+  formula, `2^24 + (target_epoch − anchor_epoch)`, and a PTC vote's leaf `2^31 + (epoch − start_epoch)`, the key's
+  PTC window; a key without one (layout `orbit-v0-minimal`) refuses PTC votes with `NO_PTC_RANGE`. A second PTC seat
+  for a key in one epoch is refused. The duty is at most one epoch ahead of the signer's clock and above
   its restart fence ([§5.4](#54-restart-levels)).
 - **Durable step:** bind leaf → (duty, slot), fsync, then compute.
 - **Output per entry:** the leaf (so the VC can post `leaf_index` to charon), the shares by QBFT round and quorum, or
   a refusal with a code. An exact repeat returns the same bytes. A leaf already bound to another duty is refused.
-- **Size:** at 3-of-4 with K = 3, 20 B × 4 rounds × 3 quorums = 240 B of shares per attestation.
+- **Size:** at 3-of-4 with K = 3, 20 B × 3 rounds × 3 quorums = 180 B of shares per attestation. PTC votes use
+  K = 1.
 
 Round 1 needs no commitment. A signer can answer reserve before it has seen any proof.
 
@@ -242,8 +249,8 @@ compliant, it just needs a ledger for what it signed there:
 | Leaf | One-off | Policy |
 | --- | --- | --- |
 | 0 | EIP-8483 registration proof of possession | canonical message for (chain, BLS key, XMSS key): re-signing is idempotent |
-| 1 | deposit binding: the EIP-8394 deposit or preregistration message (EIPs#12968) | sign once (below); dormant by default |
-| 2 | voluntary exit | canonical exit for the signer's own validator, fixed domain and epoch: re-signing is idempotent; dormant by default |
+| 1 | deposit proof of possession: the EIP-8394 deposit or preregistration message (EIPs#12968) | sign once (below). charon signs it following an older draft of the revision, which doesn't yet match the merged EIP |
+| 2 | reserved for a future exit execution request | Izar has no signed voluntary exits; nothing signs here until the spec defines the request |
 | 3 and up | spare | only an explicit re-bind (below) |
 
 The signer's existing leaf record holds a root per used leaf, so the canonical one-offs need no ledger: a second
@@ -267,8 +274,9 @@ per message or a ledger.
 For a threshold key, one-offs are signed in a short cluster ceremony, or offline (§4.8).
 
 **Two of the three are conditional.** Izar's EIP-8394 deposits need a proof of possession (consensus-specs
-#6117), but the contract isn't final and its message may change (EIPs#12968), and there's no consumer for a signed exit (Izar removes voluntary
-exits from blocks; exits go through execution-layer withdrawal requests). The types stay defined so signers and tools
+#6117), but the contract isn't final and its message may change (EIPs#12968): a key that signs an old draft's message
+has used its leaf 1. There's no consumer for a signed exit yet (Izar removes voluntary exits from blocks; exits go
+through execution-layer withdrawal requests, and the spec announces an exit execution request for later). The types stay defined so signers and tools
 agree on them if a fork adds a consumer.
 
 **Consolidations need no one-off.** A consolidating source is authorised by its own withdrawal address, registers no
@@ -339,7 +347,13 @@ None needs chain finality or a chain scan.
 allows is C + 3. The previous run could release nothing more than one epoch ahead of its own clock, so nothing at or
 above the fence was ever opened. Cost: about three epochs of attestations per fenced start. Level 0 exists so routine
 restarts and rolling updates cost nothing. A TEE signer on host disk can't rule out rollback, so it is fenced on every
-start.
+start. PTC votes use the same fence: a PTC vote's epoch is checked like an attestation target.
+
+**Source epochs after a fenced start.** A fenced signer also refuses attestation sources below C + 1, so it can't
+vote to surround its lost history. If the chain hasn't justified past C (at genesis, or in prolonged non-finality),
+that signer can't attest until it does. DVTEE waives the source rule for a run whose first trusted-time reading is by
+epoch 1 of a new chain: no earlier run can have signed anything a low source could surround. It decides once per run
+from that reading, never from disk. Operators shouldn't restart signers during prolonged non-finality.
 
 ### 5.5 Interchange: EIP-8559
 
@@ -423,14 +437,21 @@ option in the Prysm, Nimbus or Lodestar docs, which matters for a signer that ho
 - charon (branch [`oisin/pqdv`](https://github.com/ObolNetwork/charon/tree/oisin/pqdv), on the 0.26 format): the key
   ceremony and the dealer with the
   cache root in the lock, the selections endpoint with commitment proofs in its results, the `Eth-DV-Selections`
-  header for attestations, partials through the submit endpoint, combining from public data only, and restart
-  fences. Attestations only, in an in-process 3-of-4 readiness test over full epochs with a restart and an offline
-  node ([`dv-architecture.md`](dv-architecture.md#readiness)), with mock VCs or a real `silver-vc --distributed`. Cold one-off signing over
-  files, with round 1 made at key generation (§4.8); the p2p ceremony and the Obol API transport are stubs.
+  header for attestations and PTC votes, partials through the submit endpoint, combining from public data only, and
+  restart fences, all through `charon run`. Tested in process over full epochs with a restart and an offline node,
+  with mock VCs or `silver-vc --distributed`, and on local devnets against real beacon nodes
+  ([`dv-architecture.md`](dv-architecture.md#readiness)). Cold one-off signing over files, with round 1 made at key
+  generation (§4.8); the p2p ceremony and the Obol API transport are stubs.
+- [DVTEE](https://github.com/ObolNetwork/dvtee): the threshold extension's reserve and sign for attestations and PTC
+  votes, threshold keystores loaded from disk (chain ID checked), a durable reservation per leaf, the proof check
+  against the pinned cache root, one root per leaf, and recovery on every start with trusted time.
+- Our [Silver fork](https://github.com/ObolNetwork/pq-silver/tree/distributed-mode-devnet1): `--distributed`,
+  embedded (holding a share) or keyless (`--remote-signer-url`, forwarding to DVTEE).
 - `charon alpha validator config` for keystore VCs (charon main).
 
 **Proposed** (not built):
-- The signer HTTP API above: discover, reserve, sign, admin. It is drafted upstream (§9):
+- The signer HTTP API above as a standard: discover, reserve, sign, admin (DVTEE implements reserve, sign and
+  discovery). It is drafted upstream (§9):
   [remote-signing-api#40](https://github.com/ethereum/remote-signing-api/pull/40),
   [keymanager-APIs#101](https://github.com/ethereum/keymanager-APIs/pull/101) and the DV profile in
   [distributed-validator-specs#17](https://github.com/ObolNetwork/distributed-validator-specs/pull/17).

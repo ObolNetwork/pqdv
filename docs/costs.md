@@ -1,6 +1,6 @@
 # Costs: key generation, storage and memory
 
-*December 2026, at 160-bit leanXMSS. Figures are per validator key, per operator, from
+*January 2027, at 160-bit leanXMSS. Figures are per validator key, per operator, from
 [tlxmss](https://github.com/ObolNetwork/tlxmss) as it stands. Where we haven't measured something, we say so.*
 
 A DV's costs are in key generation. Signing is cheap: no secret is hashed at signing time
@@ -13,20 +13,32 @@ minority to forge ([`prawns.md`](prawns.md#5-kondikumar-why-the-hashing-must-be-
 **Measured at 3-of-4: 1.42 MB of traffic per leaf per operator.** Cost is linear in the leaves, wherever they sit in
 the tree, so a key's cost is its layout's leaf count times 1.42 MB:
 
-| Key | Leaves | Traffic per operator | Public cache (4,820 B per leaf) |
+| Key (`orbit-v0`) | Leaves | Traffic per operator | Public cache (4,820 B per leaf) |
 |---|---:|---:|---:|
-| 8-week devnet key, `orbit-v0` | 16,712 | ~24 GB | 80.6 MB |
-| 3 years, attestations only | ≈246,560 | ~350 GB | ≈1.19 GB |
-| 3 years, `gasper-v0` with all duty classes | 312,336 | ~440 GB | 1.51 GB |
-| 3 years, `orbit-v0` with all duty classes | ≈328,096 (from the layout rules, not yet generated) | ~470 GB | ≈1.58 GB |
+| 8 weeks, mainnet-class | 25,972 | ~37 GB | 125 MB |
+| 8 weeks, mainnet-class, `--minimal` | 13,372 | ~19 GB | 64 MB |
+| 8 weeks, devnet | 31,360 | ~45 GB | 151 MB |
+| 1 year, mainnet-class | 169,304 | ~242 GB | 816 MB |
+| 1 year, mainnet-class, `--minimal` | 87,123 | ~124 GB | 420 MB |
+| 3 years, mainnet-class | 507,878 | ~725 GB | 2.45 GB |
+| 3 years, mainnet-class, `--minimal` | 261,334 | ~373 GB | 1.26 GB |
 
-Time is set by upload, unless round trips are slow. A 3-year key takes about 2 hours per operator at 500 Mbps; a
-3-of-4 cluster makes 3 years of keys for 150 validators in about 12 days at 500 Mbps:
+**What's in a key.** The one-off leaves, one attestation leaf per epoch, the proposer (block and envelope) and
+preferences classes, and one PTC leaf per epoch. The attestation and PTC windows dominate: on a mainnet-class key the
+proposer and preferences classes are under 3% each. Mainnet-class keys (pre-defined networks) size those classes for
+twice the expected proposals of an 8,192 ETH validator on 35M ETH; devnet keys (custom networks) get larger classes,
+because small networks propose far more often. `--minimal` leaves out the PTC window, which earns no rewards in Izar,
+and roughly halves a key. Izar has no key rotation, so charon's default lifetime is 3 years; cost is linear in it.
+
+Time is set by upload, unless round trips are slow. A full 3-year key's upload alone takes at least 1.6 hours per
+operator at 1 Gbps, and a host run with every operator on one 6-core machine projects about 4.7 hours at 500 Mbps and
+35 ms RTT (2.4 hours with `--minimal`). The figure below models the earlier 312,336-leaf key, so scale its times by
+the leaf counts above:
 
 ![How long a DV takes to make 3 years of keys](fig/keygen-time.svg)
 
-- **Egress.** At marginal rates of ~$0.01/GB on a metered VPS and ~$0.09/GB at a big cloud provider, a 3-year key's
-  ~440 GB costs ~$4 or ~$40 per operator, and 150 keys ~$670 or ~$6,000.
+- **Egress.** At marginal rates of ~$0.01/GB on a metered VPS and ~$0.09/GB at a big cloud provider, a full 3-year
+  key's ~725 GB costs ~$7 or ~$65 per operator (about half with `--minimal`).
 - **Round trips.** At real cluster RTTs, round trips rather than bandwidth can set the pace; enough batches in flight
   hide them until compute is the limit (measurements below).
 - **A ceremony has a deadline.** Validators that aren't registered by the fork are exited, and a ceremony runs for hours
@@ -53,7 +65,7 @@ flowchart LR
 | Leaf records | ~14 KB (2,754 B per partition) | signer | disk, synced before each disclosure; moved between signers as EIP-8559 files |
 | One-off ρ, made at key generation (proposed) | 320 B (20 B for each of 16 one-off leaves) | every operator | with the cluster files |
 | Commitments a signer has asked for | 20 B each, plus a 660 B proof to check | signer | memory |
-| Public cache rows | 4,820 B per leaf (~1.5 GB) | charon | **disk**, read per signature |
+| Public cache rows | 4,820 B per leaf (~2.4 GB for a full 3-year key) | charon | **disk**, read per signature |
 | Merkle levels of the key's tree | ~12.5 MB (about 2 × 20 B per leaf) | charon | memory today |
 | Commitments from the verified scan | ~6.2 MB (20 B per leaf) | charon | memory |
 | SSZ tree for serving commitment proofs | ~10 MB (32 B per leaf) | charon | memory today |
@@ -172,12 +184,11 @@ sent.
 The bottom row of the first heatmap uses Han's 2-of-3 runs on one 8-vCPU machine per operator, about 3.5× our
 per-leaf compute.
 
-**On dedicated hardware with good links, a 3-year key takes under an hour:**
-- ~31 min at 1 Gbps and 3–15 ms RTT, where upload is the floor;
-- ~1 h at 35 ms.
-
-With more RAM, more batches in flight would bring the 35 ms case toward the upload floor. 150 such keys take ~6 days
-at 1 Gbps, against ~32 days at 100 Mbps.
+**Upload sets a hard floor.** At 1.42 MB per leaf per operator, a full 3-year mainnet-class key (507,878 leaves,
+~725 GB) needs at least ~1.6 hours of upload at 1 Gbps, and a `--minimal` one (~373 GB) ~50 minutes; at 100 Mbps,
+ten times that. Earlier projections of "under an hour" for a 3-year key fell below this floor and are withdrawn. With
+enough RAM for more batches in flight, a well-connected ceremony approaches the upload floor; round trips and compute
+add to it otherwise.
 
 ### 3-of-4
 
@@ -209,7 +220,7 @@ low end. Data: [`data/dkg-bench/3of4.csv`](../data/dkg-bench/3of4.csv).
 
 ### Signing in a slot
 
-**Status (December 2026).** charon's duty path runs with leanXMSS on its `oisin/pqdv` branch.
+**Status (January 2027).** charon's duty path runs with leanXMSS on its `oisin/pqdv` branch.
 - QBFT decides (signing root, leaf), each node's round-1 share rides on its COMMIT, and one round-2 exchange produces
   a standard 2,264 B signature.
 - Tested at 2-of-3 and 3-of-4, with:
@@ -217,7 +228,10 @@ low end. Data: [`data/dkg-bench/3of4.csv`](../data/dkg-bench/3of4.csv).
   - Byzantine tests (equivocating leaders, bad shares, round changes);
   - checks that no round-1 share leaves before the value is locked, and that no leaf signs twice.
 - charon's readiness test runs a 3-of-4 cluster over full epochs with a restart and an offline node, with mock PQ
-  validator clients or a real one (`silver-vc --distributed`).
+  validator clients or real ones (`silver-vc --distributed`, embedded or keyless with DVTEE), for attestations and
+  PTC votes.
+- On local devnets against real beacon nodes, every DV attestation was included, and the combined attestation reached
+  the beacon node about 0.2 s into the slot at the median, about 2.8 s before the 3 s due time.
 - None of it runs on a public chain yet.
 
 **Measured:**

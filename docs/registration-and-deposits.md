@@ -89,16 +89,18 @@ Each key reserves a few leaves for one-off messages, never used by duties.
 | Leaf | Message | Notes |
 |---|---|---|
 | 0 | migration proof of possession (EIP-8483) | one canonical message per key; signing it again is harmless |
-| 1 | **deposit binding**: the EIP-8394 deposit or preregistration message (one signature serves both calls) | dormant by default: no consumer at v1.7.3. One per key; re-signing identical bytes is harmless; the leaf record refuses a different one |
-| 2 | voluntary exit | dormant by default: Izar has no voluntary exits, and validators exit with an EL withdrawal request. One canonical message: fixed domain, epoch fixed to the PQ fork epoch |
+| 1 | **deposit proof of possession**: the EIP-8394 deposit or preregistration message (one signature serves both calls) | One per key; re-signing identical bytes is harmless; the leaf record refuses a different one. charon's `create deposit` follows an older draft of EIPs#12968 and doesn't yet match the merged EIP |
+| 2 | reserved for a future exit execution request | Izar has no signed voluntary exits: validators exit with an EL withdrawal request. The spec announces an exit execution request for later; nothing signs here until it exists |
 | 3+ | spare | a re-bind only behind an explicit flag (backlog), with the warning above |
 
 A different withdrawal address, sweep threshold, chain or contract means a different message at leaf 1. The answer
 is a new key, or the re-bind flag on the backlog. Re-signing the identical binding, for example to rebuild a lost
 file, gives the same bytes and is allowed.
 
-charon signs nothing at leaves 1 and 2 for now; its deposit signing returns once the EIP-8394 contract settles. The
-leaves stay reserved.
+charon signs the deposit proof at leaf 1 with `charon create deposit`, with all shares on one machine, following an
+older draft of the EIP-8394 revision. The merged EIP differs (it signs the full deposit record for a direct deposit
+and uses its own domain for preregistration), so a key that signs the old message has used its leaf 1: don't do it for
+a key you mean to keep until charon follows the final EIP. Leaf 2 stays reserved.
 
 The leaf record of the one-off region is a separate guard partition. It travels with the key share used for one-off
 signing, which may be a cold copy. Signing one-offs always uses that same record.
@@ -134,8 +136,8 @@ flowchart TD
 All three use the same request and partial formats, and every share checks the message against the policy and its own
 one-off record before it signs. The commands below are on charon's PQ branch
 ([`oisin/pqdv`](https://github.com/ObolNetwork/charon/tree/oisin/pqdv)); today they sign the EIP-8483 proof of
-possession, and deposit signing returns once the EIP-8394 contract settles. Keys from the dealer
-(`charon create cluster --dealer`) and from the key ceremony (`charon dkg`) come with their leaf-0 one-off record and
+possession, and the deposit proof follows an older EIP-8394 draft (above). Keys from the dealer
+(`charon create cluster`) and from the key ceremony (`charon dkg`) come with their leaf-0 one-off record and
 precomputed round-1 randomness, so a fresh key needs no override. The level-2 p2p ceremony and the Obol API endpoints are still stubs.
 
 ```mermaid
